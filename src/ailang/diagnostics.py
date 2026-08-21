@@ -94,6 +94,8 @@ CODES: dict[str, CodeSpec] = {
               "REQ-VAL-103", "No dictionary entry; the raw key is rendered instead."),
         _spec("WARN_MATRIX_OUTCOME_UNVERIFIED", Severity.WARNING, Category.WARNING,
               "REQ-VAL-002", "Branch outcome is computed, so it cannot be checked against @matrix."),
+        _spec("WARN_MATRIX_PAYLOAD_OMITTED", Severity.WARNING, Category.WARNING,
+              "REQ-VAL-002", "Branch reaches the declared outcome but omits its error payload."),
     ]
 }
 

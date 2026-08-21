@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from . import diagnostics as diag
+from .encode.dialect import SIGIL_TO_KEYWORD
 
 
 class TokenKind(str, Enum):
@@ -132,6 +133,17 @@ def tokenize(source: str, *, allow_trailing_newline: bool = False) -> list[Token
                 offset=i,
                 opener=opener,
             )
+
+        # Compact-encoding sigils. They are accepted whichever encoding the
+        # source is written in, and lex to the very same tokens as their word
+        # spellings -- so the parser has one grammar and the round trip between
+        # encodings cannot drift.
+        if ch in SIGIL_TO_KEYWORD:
+            keyword = SIGIL_TO_KEYWORD[ch]
+            kind = TokenKind.TEST if keyword == "#T" else TokenKind.DIRECTIVE
+            tokens.append(Token(kind, keyword, i))
+            i += 1
+            continue
 
         # The #T assertion marker. `#` is otherwise a comment character, so it is
         # only legal in this exact combination.

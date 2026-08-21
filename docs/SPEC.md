@@ -118,9 +118,19 @@ primary     = NUMBER | DURATION | STRING | "_" | "(" expr ")"
 3. マッチする分岐のうち**記述順で最初のもの**が、その行を担当する。
    `?_`（デフォルト分岐）は常にマッチする。
 
-どの分岐にもマッチしない行があれば `MATRIX_INCOMPLETE`。担当分岐の結果が
-行の結果と食い違えば `MATRIX_OUTCOME_MISMATCH`。分岐の結果が計算式で
+どの分岐にもマッチしない行があれば `MATRIX_INCOMPLETE`。分岐の結果が計算式で
 静的に決まらない場合は `WARN_MATRIX_OUTCOME_UNVERIFIED` として続行する。
+
+結果の突き合わせは、**矛盾と欠落を区別する**：
+
+| 状況 | 判定 | 理由 |
+|---|---|---|
+| 結果名が違う（`ALLOW` vs `DENY`） | `MATRIX_OUTCOME_MISMATCH` | 仕様と実装の矛盾 |
+| ペイロードが違う（`DENY(ERR_A)` vs `DENY(ERR_B)`） | `MATRIX_OUTCOME_MISMATCH` | 同上 |
+| ペイロードが無い（`DENY(ERR_A)` vs `DENY`） | `WARN_MATRIX_PAYLOAD_OMITTED` | 宣言された結果には到達しており、欠けているのは詳細のみ |
+
+8章のサンプルは最後の行に該当する（マトリクスは `DENY(ERR_SUSPENDED)` を宣言するが
+関数は素の `DENY` を返す）。実装の不足を報告しつつビルドは通す、という判定にしている。
 
 マトリクスと関数の対応は、`@matrix(Name)` による明示指定を優先し、
 無指定なら「分岐がそのマトリクスの列挙値を参照している関数」に暗黙で紐付く。
@@ -180,3 +190,4 @@ primary     = NUMBER | DURATION | STRING | "_" | "(" expr ")"
 | `WARN_MISSING_FALLBACK` | WARNING | REQ-VAL-102 |
 | `WARN_DICT_MISSING` | WARNING | REQ-VAL-103 |
 | `WARN_MATRIX_OUTCOME_UNVERIFIED` | WARNING | REQ-VAL-002 |
+| `WARN_MATRIX_PAYLOAD_OMITTED` | WARNING | REQ-VAL-002 |
