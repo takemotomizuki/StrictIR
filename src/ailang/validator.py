@@ -227,7 +227,7 @@ def check_matrices(program: ast.Program) -> list[diag.Diagnostic]:
             for index, row in enumerate(matrix.rows):
                 if index in covered:
                     continue
-                owner = _responsible_branch(fn, matrix, row)
+                owner = responsible_branch(fn, matrix, row)
                 if owner is not None:
                     covered[index] = (fn, owner)
 
@@ -248,7 +248,7 @@ def check_matrices(program: ast.Program) -> list[diag.Diagnostic]:
     return found
 
 
-def _responsible_branch(
+def responsible_branch(
     fn: ast.FnDecl, matrix: ast.MatrixDecl, row: ast.MatrixRow
 ) -> ast.Branch | None:
     """The first branch that matches a row, mirroring first-match-wins order."""
