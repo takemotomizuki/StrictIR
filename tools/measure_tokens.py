@@ -49,20 +49,24 @@ LOWER = (
 )
 
 # Keywords collapsed to single ASCII sigils; identifiers keep their meaning.
+# This is the table the implementation actually ships (see encode/dialect.py):
+# ~ = #T, ` = @fn, % = @invariant, $ = @db, ^ = @matrix, " = @pre. Using any
+# other characters here would make this report measure a language that does not
+# exist.
 SIGIL = (
     "$user{id:id!,status:enum[active,suspended]!};"
-    "!user.status==deleted=>session.count==0;"
-    "%authmatrix{[customer,active]=>allow,[customer,suspended]=>deny(err_suspended)};"
-    "&login(u:user)->res<{u.status!=suspended}"
+    "%user.status==deleted=>session.count==0;"
+    "^authmatrix{[customer,active]=>allow,[customer,suspended]=>deny(err_suspended)};"
+    "`login(u:user)->res\"{u.status!=suspended}"
     "{?u.status==active~[active=>allow]->allow;?_~[=>deny]->deny}"
 )
 
 # Sigils plus identifier interning. This is the candidate `compact` profile.
 INTERN = (
     "$a{b:I!,c:E[d,e]!};"
-    "!a.c==f=>g.h==0;"
-    "%i{[j,d]=>k,[j,e]=>l(m)};"
-    "&n(p:a)->o<{p.c!=e}"
+    "%a.c==f=>g.h==0;"
+    "^i{[j,d]=>k,[j,e]=>l(m)};"
+    "`n(p:a)->o\"{p.c!=e}"
     "{?p.c==d~[d=>k]->k;?_~[=>l]->l}"
 )
 
@@ -166,10 +170,10 @@ def _intern_ids():
 # Shared declarations: written once no matter how many functions follow.
 _SCALE_DECLS_SIGIL = (
     "$user{id:id!,status:enum[active,suspended]!};"
-    "!user.status==deleted=>session.count==0;"
-    "%authmatrix{[customer,active]=>allow,[customer,suspended]=>deny(err_suspended)};"
+    "%user.status==deleted=>session.count==0;"
+    "^authmatrix{[customer,active]=>allow,[customer,suspended]=>deny(err_suspended)};"
 )
-_SCALE_DECLS_INTERN = "$a{b:I!,c:E[d,e]!};!a.c==f=>g.h==0;%i{[j,d]=>k,[j,e]=>l(m)};"
+_SCALE_DECLS_INTERN = "$a{b:I!,c:E[d,e]!};%a.c==f=>g.h==0;^i{[j,d]=>k,[j,e]=>l(m)};"
 _SCALE_SYMTAB_BASE = (
     "^a:user,b:id,c:status,d:active,e:suspended,f:deleted,g:session,h:count,"
     "i:auth_matrix,j:customer,k:allow,l:deny,m:err_suspended,o:res,p:u"
@@ -202,11 +206,11 @@ def build_scaled(n: int) -> tuple[str, str, str]:
     for i in range(n):
         fn_id = ids[_SCALE_FIRST_FN_ID + i]
         sigil.append(
-            f"&login{i}(u:user)->res<{{u.status!=suspended}}"
+            f"`login{i}(u:user)->res\"{{u.status!=suspended}}"
             "{?u.status==active~[active=>allow]->allow;?_~[=>deny]->deny}"
         )
-        intern_all.append(f"&{fn_id}(p:a)->o<{{p.c!=e}}" "{?p.c==d~[d=>k]->k;?_~[=>l]->l}")
-        intern_rep.append(f"&login{i}(p:a)->o<{{p.c!=e}}" "{?p.c==d~[d=>k]->k;?_~[=>l]->l}")
+        intern_all.append(f"`{fn_id}(p:a)->o\"{{p.c!=e}}" "{?p.c==d~[d=>k]->k;?_~[=>l]->l}")
+        intern_rep.append(f"`login{i}(p:a)->o\"{{p.c!=e}}" "{?p.c==d~[d=>k]->k;?_~[=>l]->l}")
         symtab_all.append(f",{fn_id}:login{i}")
 
     return (
@@ -369,7 +373,7 @@ def _conclusions(encoding: str) -> list[str]:
     out.append(
         f"**2. キーワードの sigil 化でさらに {abs(int((sigil-lower)/lower*100))}% 減る"
         f"（{lower}→{sigil}、原文比 {_pct(sigil, base)}）。**"
-        " `@invariant` は 3 トークンだが `!` は 1 トークン。キーワードは固定小語彙なので"
+        " `@invariant` は 3 トークンだが `%` は 1 トークン。キーワードは固定小語彙なので"
         " 機械的・可逆的に置換でき、識別子の意味も保たれる。"
     )
     out.append("")

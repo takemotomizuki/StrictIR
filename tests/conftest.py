@@ -29,6 +29,6 @@ def ch8() -> str:
     return CH8_SOURCE
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def repo_root() -> str:
     return REPO_ROOT
