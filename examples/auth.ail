@@ -1,0 +1,1 @@
+@db User{id:ID!,status:Enum[ACTIVE,SUSPENDED]!};@invariant User.status==DELETED=>Session.count==0;@matrix AuthMatrix{[CUSTOMER,ACTIVE]=>ALLOW,[CUSTOMER,SUSPENDED]=>DENY(ERR_SUSPENDED)};@fn Login(u:User)->Res@pre{u.status!=SUSPENDED}{?u.status==ACTIVE#T[ACTIVE=>ALLOW]->ALLOW;?_#T[=>DENY]->DENY}

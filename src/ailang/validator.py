@@ -144,8 +144,16 @@ def branch_outcome(branch: ast.Branch) -> ast.Outcome | None:
 
 def branch_constraints(
     branch: ast.Branch, universe: set[str]
-) -> tuple[set[str], set[str]]:
-    """Symbols a branch requires present, and symbols it requires absent."""
+) -> tuple[set[str], set[str], list[set[str]]]:
+    """What a branch requires of a matrix row.
+
+    Returns the symbols the condition requires present, the symbols it requires
+    absent, and one set per `#T` assertion. The assertions are kept separate
+    rather than unioned: each names a distinct cell the branch covers, so a
+    branch carrying `#T[ADMIN,ACTIVE]` and `#T[ADMIN,SUSPENDED]` covers both
+    rows. Merging them would demand a single row contain ACTIVE and SUSPENDED
+    at once, and cover neither.
+    """
     positive: set[str] = set()
     negative: set[str] = set()
 
@@ -157,10 +165,21 @@ def branch_constraints(
         elif atom.op == "!=":
             negative.add(atom.value)
 
-    for test in branch.tests:
-        positive |= {s for s in test.pattern if s in universe}
+    patterns = [
+        {s for s in test.pattern if s in universe}
+        for test in branch.tests
+        if any(s in universe for s in test.pattern)
+    ]
+    return positive, negative, patterns
 
-    return positive, negative
+
+def branch_matches_row(
+    branch: ast.Branch, universe: set[str], values: set[str]
+) -> bool:
+    positive, negative, patterns = branch_constraints(branch, universe)
+    if not positive <= values or negative & values:
+        return False
+    return not patterns or any(pattern <= values for pattern in patterns)
 
 
 def _function_symbols(fn: ast.FnDecl) -> set[str]:
@@ -255,8 +274,7 @@ def responsible_branch(
     universe = matrix.universe
     values = set(row.values)
     for branch in ast.branches(fn.body):
-        positive, negative = branch_constraints(branch, universe)
-        if positive <= values and not (negative & values):
+        if branch_matches_row(branch, universe, values):
             return branch
     return None
 

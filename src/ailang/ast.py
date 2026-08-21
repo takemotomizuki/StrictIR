@@ -424,3 +424,25 @@ def calls_in(block: Block) -> Iterator[tuple[Call, Stmt]]:
             for expr in walk_exprs(source):
                 if isinstance(expr, Call):
                     yield expr, stmt
+
+
+def to_dict(node: object) -> object:
+    """Serialise a node for `ailang build --emit ast`.
+
+    Offsets are dropped: they describe one particular spelling of the program,
+    and the tree is what two encodings of it have in common. Leaving them in
+    would make the dump differ between strict and compact input for what is the
+    same program.
+    """
+    from dataclasses import fields, is_dataclass
+
+    if is_dataclass(node) and not isinstance(node, type):
+        payload: dict[str, object] = {"kind": type(node).__name__}
+        for f in fields(node):
+            if f.name == "offset":
+                continue
+            payload[f.name] = to_dict(getattr(node, f.name))
+        return payload
+    if isinstance(node, (list, tuple)):
+        return [to_dict(item) for item in node]
+    return node

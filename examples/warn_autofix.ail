@@ -1,0 +1,1 @@
+@state Session{ACTIVE->EXPIRED@on(TIMEOUT)};@fn Fetch()->Res@ext{?_#T[=>OK]->OK}
