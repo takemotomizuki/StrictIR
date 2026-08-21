@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ailang"
+version = "0.1.0"
+description = "AILang / StrictIR - AI-only intermediate language, verifying compiler and dynamic visualizer"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+# Real BPE token counts for `ailang tokens`. Without it the harness falls back
+# to a byte-based approximation and says so in its output.
+measure = ["tiktoken>=0.5"]
+test = ["pytest>=7"]
+
+[project.scripts]
+ailang = "ailang.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
