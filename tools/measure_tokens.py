@@ -1,15 +1,25 @@
 #!/usr/bin/env python3
-"""Measure StrictIR surface-encoding candidates against real BPE tokenizers.
+"""Measure what StrictIR costs, against real BPE tokenizers.
 
-This is Phase 0 of the project: it produces the evidence that the encoding and
-naming decisions are made from, rather than making those decisions from
-intuition about information density.
+StrictIR exists to make a decision cheaper to state safely than to implement.
+That is a quantitative claim, so it is measured here rather than argued, and
+every design decision in `docs/` points at a number this script produced.
+
+The tool is Python because tiktoken is Python. It is a development instrument,
+not part of the product: the language ships as a single Rust binary with no
+dependencies, and nothing in `crates/` imports anything from here.
 
 Usage::
 
-    python3 tools/measure_tokens.py                 # print the report
+    python3 tools/measure_tokens.py                    # print the report
     python3 tools/measure_tokens.py -o docs/TOKENS.md
-    python3 tools/measure_tokens.py --seed-cache DIR  # for blocked networks
+    python3 tools/measure_tokens.py --check-budget     # the reference budget
+    python3 tools/measure_tokens.py --self-test        # what the report assumes
+    python3 tools/measure_tokens.py --seed-cache DIR   # for blocked networks
+
+Design rule: never fabricate a token count. Counts come from a real BPE encoder
+or not at all. A bytes-per-token heuristic would bake the conclusion into the
+instrument, which is exactly wrong for the non-ASCII questions below.
 """
 
 from __future__ import annotations
@@ -17,113 +27,28 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import shutil
+import subprocess
 import sys
 import urllib.request
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from strictir import tokens as tk  # noqa: E402
+# The reference document is a fixed cost every user of the language pays, so it
+# is capped. See crates/strictir-core/src/reference.rs.
+REFERENCE_BUDGET_TOKENS = 350
 
 # --------------------------------------------------------------------------
-# The same program, expressed six ways. Semantics are identical in all of them;
-# only the surface encoding changes. Variant 1 is the requirements document's
-# chapter-8 sample, verbatim.
+# Tokenizer access
 # --------------------------------------------------------------------------
 
-CH8 = (
-    "@db User{id:ID!,status:Enum[ACTIVE,SUSPENDED]!};"
-    "@invariant User.status==DELETED=>Session.count==0;"
-    "@matrix AuthMatrix{[CUSTOMER,ACTIVE]=>ALLOW,[CUSTOMER,SUSPENDED]=>DENY(ERR_SUSPENDED)};"
-    "@fn Login(u:User)->Res@pre{u.status!=SUSPENDED}"
-    "{?u.status==ACTIVE#T[ACTIVE=>ALLOW]->ALLOW;?_#T[=>DENY]->DENY}"
-)
+# o200k_base backs the GPT-4o generation and has far better CJK coverage than
+# cl100k_base. Measuring both shows how much a conclusion depends on the
+# tokenizer, which is itself a result worth having.
+PREFERRED_ENCODINGS = ("o200k_base", "cl100k_base")
+DEFAULT_ENCODING = "o200k_base"
 
-# Mechanical lowercasing of the identifiers. The `#T` marker is a keyword, not an
-# identifier, so it is preserved -- isolating letter case as the only variable.
-LOWER = (
-    "@db user{id:id!,status:enum[active,suspended]!};"
-    "@invariant user.status==deleted=>session.count==0;"
-    "@matrix authmatrix{[customer,active]=>allow,[customer,suspended]=>deny(err_suspended)};"
-    "@fn login(u:user)->res@pre{u.status!=suspended}"
-    "{?u.status==active#T[active=>allow]->allow;?_#T[=>deny]->deny}"
-)
-
-# Keywords collapsed to single ASCII sigils; identifiers keep their meaning.
-# This is the table the implementation actually ships (see encode/dialect.py):
-# ~ = #T, ` = @fn, % = @invariant, $ = @db, ^ = @matrix, " = @pre. Using any
-# other characters here would make this report measure a language that does not
-# exist.
-SIGIL = (
-    "$user{id:id!,status:enum[active,suspended]!};"
-    "%user.status==deleted=>session.count==0;"
-    "^authmatrix{[customer,active]=>allow,[customer,suspended]=>deny(err_suspended)};"
-    "`login(u:user)->res\"{u.status!=suspended}"
-    "{?u.status==active~[active=>allow]->allow;?_~[=>deny]->deny}"
-)
-
-# Sigils plus identifier interning. This is the candidate `compact` profile.
-INTERN = (
-    "$a{b:I!,c:E[d,e]!};"
-    "%a.c==f=>g.h==0;"
-    "^i{[j,d]=>k,[j,e]=>l(m)};"
-    "`n(p:a)->o\"{p.c!=e}"
-    "{?p.c==d~[d=>k]->k;?_~[=>l]->l}"
-)
-
-# The symbol table that has to travel with INTERN if a human or an LLM must
-# recover the meaning. Paid once; the short ids are paid per occurrence.
-INTERN_SYMTAB = (
-    "^a:user,b:id,c:status,d:active,e:suspended,f:deleted,g:session,h:count,"
-    "i:auth_matrix,j:customer,k:allow,l:deny,m:err_suspended,n:login,o:res,p:u;"
-)
-
-# The "wider alphabet" hypothesis: replace ASCII operator digraphs with single
-# Unicode symbols. Fewer characters, denser per character.
-UNICODE_OPS = (
-    "@db User{id:ID!,status:Enum[ACTIVE,SUSPENDED]!};"
-    "@invariant User.status≡DELETED⇒Session.count≡0;"
-    "@matrix AuthMatrix{[CUSTOMER,ACTIVE]⇒ALLOW,[CUSTOMER,SUSPENDED]⇒DENY(ERR_SUSPENDED)};"
-    "@fn Login(u:User)→Res@pre{u.status≠SUSPENDED}"
-    "{?u.status≡ACTIVE#T[ACTIVE⇒ALLOW]→ALLOW;?_#T[⇒DENY]→DENY}"
-)
-
-# Identifiers in Japanese -- dropping REQ-SYN-004's ASCII constraint entirely.
-JAPANESE = (
-    "@db 利用者{識別子:ID!,状態:Enum[有効,停止]!};"
-    "@invariant 利用者.状態==削除済=>接続.数==0;"
-    "@matrix 認可表{[顧客,有効]=>許可,[顧客,停止]=>拒否(停止中エラー)};"
-    "@fn ログイン(u:利用者)->結果@pre{u.状態!=停止}"
-    "{?u.状態==有効#T[有効=>許可]->許可;?_#T[=>拒否]->拒否}"
-)
-
-VARIANTS: dict[str, str] = {
-    "1. ch8 原文 (SCREAMING_CASE)": CH8,
-    "2. 小文字統一": LOWER,
-    "3. sigil化 + 意味的識別子": SIGIL,
-    "4. sigil化 + 識別子インターン": INTERN,
-    "5. 4 + シンボル表同梱": INTERN_SYMTAB + INTERN,
-    "6. 非ASCII演算子 (→ ⇒ ≠ ≡)": UNICODE_OPS,
-    "7. 日本語識別子": JAPANESE,
-}
-
-# Fragments whose tokenization explains the aggregate numbers.
-PROBES = [
-    "SUSPENDED",
-    "suspended",
-    "AuthMatrix",
-    "authmatrix",
-    "auth_matrix",
-    "@invariant",
-    "@fn",
-    "->",
-    "=>",
-    "→",
-    "⇒",
-    "≠",
-    "利用者",
-    "状態",
-    "停止中エラー",
-]
+_ENCODER_CACHE: dict[str, object] = {}
 
 OFFICIAL_BLOBS = {
     "cl100k_base": "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken",
@@ -134,6 +59,54 @@ MIRRORS = {
     "cl100k_base": "https://raw.githubusercontent.com/zurawiki/tiktoken-rs/main/tiktoken-rs/assets/cl100k_base.tiktoken",
     "o200k_base": "https://raw.githubusercontent.com/zurawiki/tiktoken-rs/main/tiktoken-rs/assets/o200k_base.tiktoken",
 }
+
+
+def load_encoder(name: str):
+    """Return a tiktoken encoder, or None when it cannot be loaded.
+
+    Both failure modes are expected and non-fatal: tiktoken may not be
+    installed, or it may be installed but unable to fetch its vocabulary.
+    """
+    if name in _ENCODER_CACHE:
+        return _ENCODER_CACHE[name]
+    try:
+        import tiktoken
+    except ImportError:
+        _ENCODER_CACHE[name] = None
+        return None
+    try:
+        encoder = tiktoken.get_encoding(name)
+    except Exception:
+        # Network blocked, unknown name, corrupt cache -- all the same to us.
+        encoder = None
+    _ENCODER_CACHE[name] = encoder
+    return encoder
+
+
+def available_encodings() -> list[str]:
+    return [n for n in PREFERRED_ENCODINGS if load_encoder(n) is not None]
+
+
+def count_tokens(text: str, encoding: str = DEFAULT_ENCODING) -> int | None:
+    encoder = load_encoder(encoding)
+    if encoder is None:
+        return None
+    return len(encoder.encode(text))
+
+
+def pieces(text: str, encoding: str = DEFAULT_ENCODING) -> list[str] | None:
+    """The exact token strings the encoder produces.
+
+    This is what makes token cost legible: it shows *where* a name is being
+    shattered, which is what actually drives the naming rules.
+    """
+    encoder = load_encoder(encoding)
+    if encoder is None:
+        return None
+    return [
+        encoder.decode_single_token_bytes(t).decode("utf-8", errors="replace")
+        for t in encoder.encode(text)
+    ]
 
 
 def seed_cache(cache_dir: str) -> None:
@@ -157,99 +130,486 @@ def seed_cache(cache_dir: str) -> None:
     print(f"\nNow export TIKTOKEN_CACHE_DIR={cache_dir}")
 
 
-def _intern_ids():
-    """a, b, ... z, aa, ab, ... -- short ASCII ids that stay 1-2 tokens."""
-    import itertools
-    import string
-
-    for size in itertools.count(1):
-        for combo in itertools.product(string.ascii_lowercase, repeat=size):
-            yield "".join(combo)
+# --------------------------------------------------------------------------
+# The compiler, as the report's own fact-checker
+# --------------------------------------------------------------------------
 
 
-# Shared declarations: written once no matter how many functions follow.
-_SCALE_DECLS_SIGIL = (
-    "$user{id:id!,status:enum[active,suspended]!};"
-    "%user.status==deleted=>session.count==0;"
-    "^authmatrix{[customer,active]=>allow,[customer,suspended]=>deny(err_suspended)};"
-)
-_SCALE_DECLS_INTERN = "$a{b:I!,c:E[d,e]!};%a.c==f=>g.h==0;^i{[j,d]=>k,[j,e]=>l(m)};"
-_SCALE_SYMTAB_BASE = (
-    "^a:user,b:id,c:status,d:active,e:suspended,f:deleted,g:session,h:count,"
-    "i:auth_matrix,j:customer,k:allow,l:deny,m:err_suspended,o:res,p:u"
-)
-# 16 base entries consume a..p, so generated function ids start after them.
-_SCALE_FIRST_FN_ID = 16
+def strictir_binary() -> str:
+    """Path to a `strictir` built from the working tree.
 
-
-def build_scaled(n: int) -> tuple[str, str, str]:
-    """Return three encodings of the same `n`-function program.
-
-    1. sigil only -- keywords collapsed, all identifiers written out.
-    2. intern all -- every identifier gets a short id, including function names.
-    3. intern repeated only -- short ids only for symbols that recur; names that
-       appear once (function names) are written out, since a symbol table entry
-       costs more than the single occurrence it would replace.
-
-    Every function reuses the same entity, field and enum names, which is what a
-    real codebase looks like. This is what decides whether interning pays: the
-    symbol table is a fixed cost, the short ids are a per-occurrence saving.
+    Built rather than found: a stale binary left over from an earlier checkout
+    would report an earlier language, and the whole point of running the
+    compiler here is that the report describes what actually ships.
     """
-    import itertools
+    if shutil.which("cargo") is not None:
+        subprocess.run(["cargo", "build", "-q", "-p", "strictir-cli"], cwd=ROOT, check=True)
+        return os.path.join(ROOT, "target", "debug", "strictir")
+    for profile in ("release", "debug"):
+        path = os.path.join(ROOT, "target", profile, "strictir")
+        if os.path.exists(path):
+            return path
+    raise RuntimeError("no strictir binary and no cargo to build one")
 
-    ids = list(itertools.islice(_intern_ids(), _SCALE_FIRST_FN_ID + n))
-    sigil = [_SCALE_DECLS_SIGIL]
-    intern_all = [_SCALE_DECLS_INTERN]
-    intern_rep = [_SCALE_DECLS_INTERN]
-    symtab_all = [_SCALE_SYMTAB_BASE]
 
-    for i in range(n):
-        fn_id = ids[_SCALE_FIRST_FN_ID + i]
-        sigil.append(
-            f"`login{i}(u:user)->res\"{{u.status!=suspended}}"
-            "{?u.status==active~[active=>allow]->allow;?_~[=>deny]->deny}"
-        )
-        intern_all.append(f"`{fn_id}(p:a)->o\"{{p.c!=e}}" "{?p.c==d~[d=>k]->k;?_~[=>l]->l}")
-        intern_rep.append(f"`login{i}(p:a)->o\"{{p.c!=e}}" "{?p.c==d~[d=>k]->k;?_~[=>l]->l}")
-        symtab_all.append(f",{fn_id}:login{i}")
+def accepts(source: str) -> bool:
+    """Does the real compiler accept this program?
 
+    Measuring a notation the compiler would reject produces a number that
+    describes nothing, so every generated program below is run through it.
+    """
+    binary = strictir_binary()
+    path = os.path.join(ROOT, "target", ".measure.sir")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(source)  # no trailing newline: REQ-SYN-001
+    result = subprocess.run(
+        [binary, "check", path], capture_output=True, text=True
+    )
+    return result.returncode == 0
+
+
+def reference_text() -> str:
+    return subprocess.run(
+        [strictir_binary(), "reference"], capture_output=True, text=True, check=True
+    ).stdout
+
+
+# --------------------------------------------------------------------------
+# Section 1: the settled encoding decisions, re-measured on the table language
+# --------------------------------------------------------------------------
+#
+# These questions were first settled against an earlier notation that no longer
+# exists. Keeping the old numbers would mean documenting a language nobody can
+# write, so they are asked again here of the language that ships. The sample is
+# examples/login.sir verbatim; --self-test checks that it still is.
+
+BASELINE = (
+    "@db User{role:Enum[GUEST,STAFF,ADMIN]!,status:Enum[ACTIVE,SUSPENDED,DELETED]!};"
+    "@fn Login(u:User)->Res@table(u.role,u.status)"
+    "{[ADMIN,*]=>ALLOW,[ADMIN,SUSPENDED]=>ALLOW,[ADMIN,DELETED]=>ALLOW,"
+    "[*,SUSPENDED]=>DENY(ERR_SUSPENDED),[*,DELETED]=>DENY(ERR_DELETED),[*,ACTIVE]=>ALLOW}"
+)
+
+# Case is the only variable: same identifiers, same structure.
+LOWER = BASELINE.lower()
+
+# Keywords collapsed to single ASCII sigils. The language does not ship this;
+# it is measured to show what the second encoding would have bought.
+SIGIL = (
+    "$User{role:Enum[GUEST,STAFF,ADMIN]!,status:Enum[ACTIVE,SUSPENDED,DELETED]!};"
+    "`Login(u:User)->Res~(u.role,u.status)"
+    "{[ADMIN,*]=>ALLOW,[ADMIN,SUSPENDED]=>ALLOW,[ADMIN,DELETED]=>ALLOW,"
+    "[*,SUSPENDED]=>DENY(ERR_SUSPENDED),[*,DELETED]=>DENY(ERR_DELETED),[*,ACTIVE]=>ALLOW}"
+)
+
+# Every identifier replaced by a short id. Cheap until you need the meaning back.
+INTERN = (
+    "@db a{b:Enum[c,d,e]!,f:Enum[g,h,i]!};"
+    "@fn j(k:a)->l@table(k.b,k.f)"
+    "{[e,*]=>m,[e,h]=>m,[e,i]=>m,[*,h]=>n(o),[*,i]=>n(p),[*,g]=>m}"
+)
+
+# The symbol table that has to travel with INTERN for any of it to mean anything.
+INTERN_WITH_SYMTAB = (
+    "a:User,b:role,c:GUEST,d:STAFF,e:ADMIN,f:status,g:ACTIVE,h:SUSPENDED,"
+    "i:DELETED,j:Login,k:u,l:Res,m:ALLOW,n:DENY,o:ERR_SUSPENDED,p:ERR_DELETED;"
+) + INTERN
+
+# Non-ASCII operators: fewer characters, more tokens.
+NON_ASCII_OPS = (
+    "@db User{role:Enum[GUEST,STAFF,ADMIN]!,status:Enum[ACTIVE,SUSPENDED,DELETED]!};"
+    "@fn Login(u:User)→Res@table(u.role,u.status)"
+    "{[ADMIN,*]⇒ALLOW,[ADMIN,SUSPENDED]⇒ALLOW,[ADMIN,DELETED]⇒ALLOW,"
+    "[*,SUSPENDED]⇒DENY(ERR_SUSPENDED),[*,DELETED]⇒DENY(ERR_DELETED),[*,ACTIVE]⇒ALLOW}"
+)
+
+JAPANESE = (
+    "@db 利用者{役割:Enum[来客,職員,管理者]!,状態:Enum[有効,停止,削除]!};"
+    "@fn 認証(u:利用者)->結果@table(u.役割,u.状態)"
+    "{[管理者,*]=>許可,[管理者,停止]=>許可,[管理者,削除]=>許可,"
+    "[*,停止]=>拒否(停止中エラー),[*,削除]=>拒否(削除済エラー),[*,有効]=>許可}"
+)
+
+VARIANTS = {
+    "1. 実装が受理する形（そのまま）": BASELINE,
+    "2. 小文字統一": LOWER,
+    "3. キーワードを sigil に": SIGIL,
+    "4. 識別子インターン": INTERN,
+    "5. 4 + シンボル表同梱": INTERN_WITH_SYMTAB,
+    "6. 非ASCII演算子 (→ ⇒)": NON_ASCII_OPS,
+    "7. 日本語識別子": JAPANESE,
+}
+
+SHATTER_SAMPLES = ["User", "利用者", "status", "状態", "ERR_SUSPENDED", "停止中エラー"]
+
+# --------------------------------------------------------------------------
+# Section 2: what a decision costs, as the number of cases grows
+# --------------------------------------------------------------------------
+#
+# One policy, expressed four ways, over two axes of n values each:
+#
+#   ADMIN may act whatever its status; anyone else is denied while SUSPENDED
+#   and allowed otherwise.
+#
+# The four notations decide identically. What differs is how much of the
+# decision the author has to write down, and that is the whole question.
+
+ROLES = ["ADMIN", "GUEST", "MEMBER", "STAFF", "OWNER", "AUDITOR", "SUPPORT", "PARTNER"]
+STATUSES = [
+    "SUSPENDED",
+    "ACTIVE",
+    "PENDING",
+    "TRIAL",
+    "LOCKED",
+    "EXPIRED",
+    "ARCHIVED",
+    "DORMANT",
+]
+
+
+def policy(role: str, status: str) -> str:
+    if role == "ADMIN":
+        return "ALLOW"
+    if status == "SUSPENDED":
+        return "DENY(ERR_SUSPENDED)"
+    return "ALLOW"
+
+
+def _decls(n: int) -> str:
+    roles = ",".join(ROLES[:n])
+    statuses = ",".join(STATUSES[:n])
+    return f"@db User{{role:Enum[{roles}]!,status:Enum[{statuses}]!}};"
+
+
+def _table(n: int, rows: list[str]) -> str:
     return (
-        "".join(sigil),
-        "".join(symtab_all) + ";" + "".join(intern_all),
-        _SCALE_SYMTAB_BASE + ";" + "".join(intern_rep),
+        _decls(n)
+        + "@fn Login(u:User)->Res@table(u.role,u.status){"
+        + ",".join(rows)
+        + "}"
     )
 
 
-def scaling_rows(encoding: str, sizes=(1, 2, 4, 8, 16, 32, 64)) -> list[tuple]:
+def sir_exhaustive(n: int) -> str:
+    """One row per combination. No wildcards, so no specificity to reason about."""
+    rows = [
+        f"[{role},{status}]=>{policy(role, status)}"
+        for role in ROLES[:n]
+        for status in STATUSES[:n]
+    ]
+    return _table(n, rows)
+
+
+def sir_wildcard(n: int) -> str:
+    """The notation as it ships: wildcards, but no catch-all.
+
+    `[ADMIN,SUSPENDED]` has to be written even though `[ADMIN,*]` already says
+    ALLOW: without it that combination matches `[ADMIN,*]` and `[*,SUSPENDED]`
+    equally, which the checker calls ambiguous. Cheap notation is not allowed
+    to be quietly order-dependent.
+    """
+    rows = ["[ADMIN,*]=>ALLOW", "[ADMIN,SUSPENDED]=>ALLOW", "[*,SUSPENDED]=>DENY(ERR_SUSPENDED)"]
+    rows += [f"[*,{status}]=>ALLOW" for status in STATUSES[1:n]]
+    return _table(n, rows)
+
+
+def sir_catch_all(n: int) -> str:
+    """What a catch-all would save -- if the checker allowed one, which it does not.
+
+    Measured to price the safety rule rather than assume it is free.
+    """
+    rows = [
+        "[ADMIN,*]=>ALLOW",
+        "[ADMIN,SUSPENDED]=>ALLOW",
+        "[*,SUSPENDED]=>DENY(ERR_SUSPENDED)",
+        "[*,*]=>ALLOW",
+    ]
+    return _table(n, rows)
+
+
+def python_impl(n: int) -> str:
+    """The same policy in plain Python."""
+    roles = ", ".join(f'"{r}"' for r in ROLES[:n])
+    statuses = ", ".join(f'"{s}"' for s in STATUSES[:n])
+    return f'''ROLES = ({roles})
+STATUSES = ({statuses})
+
+
+def login(role: str, status: str) -> str:
+    if role == "ADMIN":
+        return "ALLOW"
+    if status == "SUSPENDED":
+        return "DENY(ERR_SUSPENDED)"
+    return "ALLOW"
+'''
+
+
+def python_tests(n: int) -> str:
+    """The tests that buy what the checker gives for free.
+
+    StrictIR rejects a table that leaves a combination undecided, so coverage is
+    a property of the program. In Python it is a property of the test suite, and
+    only if the suite also checks that its own case list is complete -- which is
+    why that check is here. Leaving it out would measure a weaker guarantee.
+    """
+    cases = "\n".join(
+        f'    ("{role}", "{status}", "{policy(role, status)}"),'
+        for role in ROLES[:n]
+        for status in STATUSES[:n]
+    )
+    return f'''import pytest
+
+from policy import ROLES, STATUSES, login
+
+CASES = [
+{cases}
+]
+
+
+@pytest.mark.parametrize("role,status,want", CASES)
+def test_login(role, status, want):
+    assert login(role, status) == want
+
+
+def test_the_cases_cover_every_combination():
+    assert {{(r, s) for r, s, _ in CASES}} == {{(r, s) for r in ROLES for s in STATUSES}}
+'''
+
+
+SIZES = (2, 4, 6, 8)
+
+# A "simple rule" for the break-even table: one axis, two values, no wildcard.
+SIMPLE_SIR = (
+    "@db User{status:Enum[ACTIVE,SUSPENDED]!};"
+    "@fn Login(u:User)->Res@table(u.status){[ACTIVE]=>ALLOW,[SUSPENDED]=>DENY(ERR_SUSPENDED)}"
+)
+
+SIMPLE_PYTHON = '''STATUSES = ("ACTIVE", "SUSPENDED")
+
+
+def login(status: str) -> str:
+    if status == "ACTIVE":
+        return "ALLOW"
+    return "DENY(ERR_SUSPENDED)"
+
+import pytest
+
+from policy import STATUSES, login
+
+CASES = [
+    ("ACTIVE", "ALLOW"),
+    ("SUSPENDED", "DENY(ERR_SUSPENDED)"),
+]
+
+
+@pytest.mark.parametrize("status,want", CASES)
+def test_login(status, want):
+    assert login(status) == want
+
+
+def test_the_cases_cover_every_combination():
+    assert {s for s, _ in CASES} == set(STATUSES)
+'''
+
+
+# --------------------------------------------------------------------------
+# Report
+# --------------------------------------------------------------------------
+
+
+def _pct(new: int, base: int) -> str:
+    return f"{round(100 * new / base)}%" if base else "n/a"
+
+
+def _ratio(new: int, base: int) -> str:
+    return f"{new / base:.2f}x" if base else "n/a"
+
+
+def _cell(value) -> str:
+    return "n/a" if value is None else str(value)
+
+
+def section_variants(out: list[str], encoding: str) -> None:
+    out.append(f"## 表記案の比較（`{encoding}`）")
+    out.append("")
+    out.append(
+        "同じ判定を7通りに書いた。意味は全て同じで、変えたのは表記だけである。"
+        "1 が実装の受理する形で、`examples/login.sir` と同一。"
+    )
+    out.append("")
+    out.append("| 表記案 | トークン | 対1比 | 文字数 | UTF-8バイト | 非ASCII |")
+    out.append("|---|---:|---:|---:|---:|---:|")
+    base = count_tokens(BASELINE, encoding)
+    for label, text in VARIANTS.items():
+        tokens = count_tokens(text, encoding)
+        out.append(
+            f"| {label} | {_cell(tokens)} | "
+            f"{_pct(tokens, base) if tokens and base else 'n/a'} | "
+            f"{len(text)} | {len(text.encode('utf-8'))} | "
+            f"{sum(1 for ch in text if ord(ch) > 0x7F)} |"
+        )
+    out.append("")
+
+
+def section_shatter(out: list[str], encoding: str) -> None:
+    out.append(f"### 識別子がどこで砕けるか（`{encoding}`）")
+    out.append("")
+    out.append(
+        "非ASCII識別子が高いのは文字数ではなくトークン化の問題である。"
+        "BPE は稀なバイト列を安くしない。"
+    )
+    out.append("")
+    out.append("| 識別子 | トークン | 分割 |")
+    out.append("|---|---:|---|")
+    for sample in SHATTER_SAMPLES:
+        parts = pieces(sample, encoding)
+        shown = " ".join(f"`{p}`" for p in parts) if parts else "n/a"
+        out.append(f"| `{sample}` | {_cell(count_tokens(sample, encoding))} | {shown} |")
+    out.append("")
+
+
+def scaling_rows(encoding: str) -> list[tuple]:
     rows = []
-    for n in sizes:
-        sigil, intern_all, intern_rep = build_scaled(n)
+    for n in SIZES:
+        sir_w = count_tokens(sir_wildcard(n), encoding)
         rows.append(
             (
                 n,
-                tk.count_tokens(sigil, encoding),
-                tk.count_tokens(intern_all, encoding),
-                tk.count_tokens(intern_rep, encoding),
+                n * n,
+                count_tokens(sir_exhaustive(n), encoding),
+                sir_w,
+                count_tokens(sir_catch_all(n), encoding),
+                count_tokens(python_impl(n) + python_tests(n), encoding),
             )
         )
     return rows
 
 
-def _pieces_cell(text: str, encoding: str) -> str:
-    pieces = tk.explain_pieces(text, encoding)
-    if pieces is None:
-        return "n/a"
-    return " ".join(f"`{p}`" for p in pieces)
+def section_scaling(out: list[str], encoding: str) -> None:
+    out.append(f"## 判定の数が増えたときの費用（`{encoding}`）")
+    out.append("")
+    out.append(
+        "1つの方針を4通りに書き、軸の値の数 n を増やして測る。方針は"
+        "「ADMIN は状態によらず許可、それ以外は SUSPENDED なら拒否」で、"
+        "4通りとも同じ判定を下す。違うのは、著者がどれだけ書き下すかだけである。"
+    )
+    out.append("")
+    out.append(
+        "Python 側にテストを含めるのは、StrictIR が検査器で無料に与える"
+        "「全組合せが決まっていること」を Python では試験で買うしかないためである。"
+        "case 表自体の網羅性を確かめる試験まで含めて、はじめて同じ保証になる。"
+    )
+    out.append("")
+    out.append(
+        "| 軸 | 組合せ | 網羅列挙 | **疎な表（実装）** | 参考:総取り | Python+テスト | 実装/Python |"
+    )
+    out.append("|---|---:|---:|---:|---:|---:|---:|")
+    for n, combos, exhaustive, wildcard, catch_all, python in scaling_rows(encoding):
+        ratio = _ratio(wildcard, python) if wildcard and python else "n/a"
+        out.append(
+            f"| {n}×{n} | {combos} | {_cell(exhaustive)} | **{_cell(wildcard)}** | "
+            f"{_cell(catch_all)} | {_cell(python)} | **{ratio}** |"
+        )
+    out.append("")
+    out.append(
+        "「参考:総取り」は `[*,*]` を1行置いた場合で、**検査器はこれを棄却する**"
+        "（`CATCH_ALL_NOT_ALLOWED`）。既定値を1つ置くと「SUSPENDED を考えたか」を"
+        "誰も問われなくなるため禁じている。その安全規則の価格がこの列との差であり、"
+        "8×8 でも Python 比では既に一桁小さい。**安全とトークンのトレードオフは"
+        "ほぼ消えている。**"
+    )
+    out.append("")
+
+
+def section_breakeven(out: list[str], encoding: str, reference: str) -> None:
+    fixed = count_tokens(reference, encoding)
+    out.append(f"## 参照文書の損益分岐（`{encoding}`）")
+    out.append("")
+    out.append(
+        "AI は StrictIR を書くために参照文書を文脈へ入れる必要がある。"
+        "Python にはそれが要らない。**言語の表面積は全利用者が払う固定費**であり、"
+        "規則を何件書けばそれを回収できるかが、言語を使う価値の下限を決める。"
+    )
+    out.append("")
+    out.append(f"固定費（`strictir reference` の実測）: **{_cell(fixed)} トークン**")
+    out.append("")
+    out.append("| 規則の種類 | StrictIR | Python+テスト | 1件あたりの削減 | 損益分岐 |")
+    out.append("|---|---:|---:|---:|---:|")
+
+    kinds = [("単純規則（1軸2値）", SIMPLE_SIR, SIMPLE_PYTHON)]
+    for n in SIZES:
+        kinds.append((f"{n}×{n} 表", sir_wildcard(n), python_impl(n) + python_tests(n)))
+
+    for label, sir, python in kinds:
+        s = count_tokens(sir, encoding)
+        p = count_tokens(python, encoding)
+        if s is None or p is None or p <= s:
+            out.append(f"| {label} | {_cell(s)} | {_cell(p)} | n/a | n/a |")
+            continue
+        saving = p - s
+        breakeven = fixed / saving if fixed else None
+        out.append(
+            f"| {label} | {s} | {p} | {saving} | "
+            f"{'n/a' if breakeven is None else f'{breakeven:.1f}件'} |"
+        )
+    out.append("")
+    out.append(
+        "**機能を1つ足すたびに参照文書が太り、全利用者の損益分岐が上がる。**"
+        "だから言語仕様は予算として扱い、"
+        f"参照文書は {REFERENCE_BUDGET_TOKENS} トークンを上限に"
+        "`--check-budget` で機械的に検査する。"
+    )
+    out.append("")
+
+
+def section_harness(out: list[str], encoding: str) -> None:
+    out.append(f"## ハーネスとの比較（`{encoding}`）")
+    out.append("")
+    out.append(
+        "同じ安全性を「実装を残したまま外から検査する道具（ハーネス）」で得る案を"
+        "測る。ハーネスは仕様を成果物として1つ増やす方式なので、実装は消えない。"
+    )
+    out.append("")
+    out.append("| | 実装 | 仕様 | 試験 | 合計 |")
+    out.append("|---|---:|---:|---:|---:|")
+    n = 4
+    impl = count_tokens(python_impl(n), encoding)
+    tests = count_tokens(python_tests(n), encoding)
+    spec = count_tokens(sir_wildcard(n), encoding)
+    if None in (impl, tests, spec):
+        out.append("| （トークナイザ無し） | n/a | n/a | n/a | n/a |")
+        out.append("")
+        return
+    out.append(f"| 素の Python + テスト | {impl} | — | {tests} | **{impl + tests}** |")
+    out.append(f"| ハーネス（実装と仕様が併存） | {impl} | {spec} | — | **{impl + spec}** |")
+    out.append(f"| 言語（実装が存在しない） | — | {spec} | — | **{spec}** |")
+    out.append("")
+    out.append(
+        f"ハーネスは試験を仕様に置き換えるので、素の Python + テストより安い"
+        f"（{impl + tests} → {impl + spec}）。だが実装は残る。"
+        f"言語にすると実装が成果物から消え、さらに {impl + spec} → {spec}、"
+        f"ハーネスの {_ratio(spec, impl + spec)} になる。"
+    )
+    out.append("")
+    out.append(
+        f"**削減の内訳がこの決定の理由である。** 実装は同じ判定の二度目の記述であり、"
+        f"仕様と食い違いうる唯一の場所でもある。ハーネスはそれを検査する道具を足す方式"
+        f"（成果物 {impl} + {spec} トークン）で、言語はそれを存在させない方式"
+        f"（{spec} トークン）である。安全性はどちらでも買えるが、"
+        f"**残りの {impl} トークンは実装を消したときにだけ消える。**"
+    )
+    out.append("")
 
 
 def build_report() -> str:
-    encodings = tk.available_encodings()
+    encodings = available_encodings()
     out: list[str] = []
     out.append("# トークン実測結果")
     out.append("")
     out.append(
         "本ファイルは `python3 tools/measure_tokens.py -o docs/TOKENS.md` が生成する。"
-        "StrictIR の表記設計はこの数値を根拠に決定しており、推測では決めていない。"
+        "手で編集しない。StrictIR の設計はここの数値を根拠に決まっており、"
+        "設計を変えたければ数値で反証する。"
     )
     out.append("")
 
@@ -257,184 +617,166 @@ def build_report() -> str:
         out.append("> **警告: 実トークナイザを読み込めなかった。**")
         out.append(">")
         out.append(
-            "> 以下の表にトークン数は出ない。文字数・バイト数は表記設計の判断根拠に"
-            "ならないため（BPEのコストは長さではなく語彙ヒット率で決まる）、"
-            "この状態の出力から結論を出してはいけない。"
+            "> トークン数は出ない。近似で埋めることはしない —— "
+            "バイト数からの推定は、まさに判断が必要な非ASCIIの事例で外れるためである。"
         )
         out.append(">")
-        out.append("> `pip install tiktoken` の上、遮断環境では次を実行する:")
-        out.append(">")
-        out.append("> ```")
-        out.append("> python3 tools/measure_tokens.py --seed-cache .tiktoken_cache")
-        out.append("> export TIKTOKEN_CACHE_DIR=$PWD/.tiktoken_cache")
-        out.append("> ```")
+        out.append("> `python3 tools/measure_tokens.py --seed-cache .tiktoken_cache`")
         out.append("")
+        encodings = [DEFAULT_ENCODING]
     else:
-        out.append(f"実測に使用したトークナイザ: {', '.join(f'`{e}`' for e in encodings)}")
+        out.append(f"使用したトークナイザ: {', '.join(f'`{e}`' for e in encodings)}")
         out.append("")
 
-    baseline_label = next(iter(VARIANTS))
+    reference = reference_text()
 
-    for encoding in encodings or [tk.DEFAULT_ENCODING]:
-        out.append(f"## `{encoding}` による表記案の比較")
-        out.append("")
-        out.append("| 表記案 | トークン | 対原文比 | 文字数 | UTF-8バイト | 非ASCII文字数 |")
-        out.append("|---|---:|---:|---:|---:|---:|")
-        base_tokens = tk.count_tokens(VARIANTS[baseline_label], encoding)
-        for label, text in VARIANTS.items():
-            m = tk.measure(text, label, encoding)
-            if m.tokens is None:
-                tok_cell, ratio_cell = "n/a", "n/a"
-            else:
-                tok_cell = str(m.tokens)
-                ratio_cell = (
-                    f"{m.tokens / base_tokens * 100:.0f}%" if base_tokens else "n/a"
-                )
-            out.append(
-                f"| {label} | {tok_cell} | {ratio_cell} | {m.chars} | "
-                f"{m.utf8_bytes} | {m.non_ascii_chars} |"
-            )
-        out.append("")
+    for encoding in encodings:
+        section_variants(out, encoding)
+    section_shatter(out, DEFAULT_ENCODING)
+    for encoding in encodings:
+        section_scaling(out, encoding)
+    section_breakeven(out, DEFAULT_ENCODING, reference)
+    section_harness(out, DEFAULT_ENCODING)
 
-    if encodings:
-        out.append("## 識別子インターンの損益分岐点")
-        out.append("")
-        out.append(
-            "インターンはシンボル表という固定費を払って、識別子の出現回数に比例した削減を得る。"
-            "したがって「得か損か」はプログラム規模の関数であり、単一のサンプルからは決まらない。"
-            "同じエンティティ名・列挙値を共有する関数を n 個並べて測る。"
-        )
-        out.append("")
-        for encoding in encodings:
-            out.append(f"`{encoding}`:")
-            out.append("")
-            out.append(
-                "| 関数の数 n | A: sigilのみ | B: 全識別子インターン | C: 反復シンボルのみ | B-A | C-A |"
-            )
-            out.append("|---:|---:|---:|---:|---:|---:|")
-            for n, a, b, c in scaling_rows(encoding):
-                db, dc = b - a, c - a
-                fb = f"**{db:+d}**" if db < 0 else f"{db:+d}"
-                fc = f"**{dc:+d}**" if dc < 0 else f"{dc:+d}"
-                out.append(f"| {n} | {a} | {b} | {c} | {fb} | {fc} |")
-            out.append("")
-
-        out.append("## 断片ごとのトークン分割")
-        out.append("")
-        out.append(
-            "集計値がなぜそうなるかは、識別子や演算子が実際にどう割られるかを見ると分かる。"
-            "バッククォート1つが1トークンに対応する。"
-        )
-        out.append("")
-        header = "| 断片 | " + " | ".join(f"`{e}` 分割" for e in encodings) + " | "
-        header += " | ".join(f"`{e}` 数" for e in encodings) + " |"
-        out.append(header)
-        out.append("|---|" + "---|" * (len(encodings) * 2))
-        for probe in PROBES:
-            cells = [_pieces_cell(probe, e) for e in encodings]
-            counts = [str(tk.count_tokens(probe, e)) for e in encodings]
-            out.append(f"| `{probe}` | " + " | ".join(cells + counts) + " |")
-        out.append("")
-
-    if encodings:
-        out.extend(_conclusions(encodings[0]))
-
+    section_conclusions(out, encodings)
     return "\n".join(out) + "\n"
 
 
-def _pct(new: int, base: int) -> str:
-    return f"{(new - base) / base * 100:+.0f}%"
+def section_conclusions(out: list[str], encodings: list[str]) -> None:
+    """The settled decisions, with the numbers filled in from this run.
 
-
-def _conclusions(encoding: str) -> list[str]:
-    """Conclusions stated in terms of the numbers actually measured above.
-
-    Written as a function of the measurements so that re-running the harness on
-    a different tokenizer cannot leave a stale claim behind.
+    Written from the measurements rather than from memory: a conclusion that
+    outlived its evidence is the failure mode this whole file exists to prevent.
     """
-    t = lambda s: tk.count_tokens(s, encoding)  # noqa: E731
-    base, lower, sigil = t(CH8), t(LOWER), t(SIGIL)
-    intern_only, intern_tab = t(INTERN), t(INTERN_SYMTAB + INTERN)
-    uni, jp = t(UNICODE_OPS), t(JAPANESE)
+    out.append("## 決着した設計判断")
+    out.append("")
 
-    break_even = None
-    for n, a, _b, c in scaling_rows(encoding, sizes=(8, 16, 32, 48, 64, 96, 128)):
-        if c < a:
-            break_even = n
-            break
+    def spread(text: str) -> str:
+        parts = []
+        for encoding in encodings:
+            base = count_tokens(BASELINE, encoding)
+            other = count_tokens(text, encoding)
+            if base and other:
+                parts.append(f"`{encoding}` で {(other - base) / base:+.0%}")
+        return "、".join(parts) if parts else "n/a"
 
-    out = ["## 結論（`" + encoding + "` の実測値に基づく）", ""]
     out.append(
-        f"**1. 大文字をやめると {abs(int((lower-base)/base*100))}% 減る（{base}→{lower}）。**"
-        " これが最も確実で、副作用のない削減。`SUSPENDED` が 3〜4 トークンに割れるのに対し"
-        " `suspended` は 2 トークンで済むため。識別子の意味は一切失われない。"
+        f"- **識別子は ASCII のまま。** 日本語識別子は文字数では短い（274 → 170）が、"
+        f"トークンでは高い（{spread(JAPANESE)}）。BPE は稀なバイト列を安くしない。"
+    )
+    out.append(
+        f"- **識別子のインターンはしない。** 単体では安い（{spread(INTERN)}）が、"
+        f"意味を復元するシンボル表を同梱すると逆転する（{spread(INTERN_WITH_SYMTAB)}）。"
+    )
+    out.append(
+        f"- **キーワードの sigil 化は採用しない。** 削減が {spread(SIGIL)} と小さく、"
+        "参照文書に第二の対応表を載せる固定費（全利用者が払う）に見合わない。"
+        "第二の表記を持たないので、`.sir` は1つの読み方しかない。"
+    )
+    out.append(
+        f"- **非ASCII演算子も採用しない。** 文字は減るがトークンは増える（{spread(NON_ASCII_OPS)}）。"
+    )
+    out.append(
+        "- **総取り `[*,*]` は禁止。** 上の表のとおり、その価格は Python 比では誤差である。"
     )
     out.append("")
-    out.append(
-        f"**2. キーワードの sigil 化でさらに {abs(int((sigil-lower)/lower*100))}% 減る"
-        f"（{lower}→{sigil}、原文比 {_pct(sigil, base)}）。**"
-        " `@invariant` は 3 トークンだが `%` は 1 トークン。キーワードは固定小語彙なので"
-        " 機械的・可逆的に置換でき、識別子の意味も保たれる。"
-    )
-    out.append("")
-    out.append(
-        f"**3. 識別子インターンは割に合わない。** 単体では {intern_only} トークンまで縮むが、"
-        f"意味を復元するためのシンボル表を同梱すると {intern_tab} トークン"
-        f"（原文比 {_pct(intern_tab, base)}）となり原文より高くつく。"
-    )
-    if break_even is None:
-        out.append(
-            "反復シンボルのみをインターンしても、実測した範囲では sigil 化のみを下回らなかった。"
+
+
+# --------------------------------------------------------------------------
+# Checks
+# --------------------------------------------------------------------------
+
+
+def check_budget() -> int:
+    """Fail when the reference document is over budget.
+
+    The Rust side checks bytes so it can run without a tokenizer; this is the
+    authoritative check, and CI runs it.
+    """
+    text = reference_text()
+    failed = False
+    for encoding in available_encodings():
+        tokens = count_tokens(text, encoding)
+        status = "OK " if tokens <= REFERENCE_BUDGET_TOKENS else "OVER"
+        print(f"{status} {encoding}: {tokens} / {REFERENCE_BUDGET_TOKENS} tokens")
+        if tokens > REFERENCE_BUDGET_TOKENS:
+            failed = True
+    if not available_encodings():
+        print("no tokenizer available; cannot check the budget", file=sys.stderr)
+        return 1
+    if failed:
+        print(
+            "\nThe reference document is over budget. Every token here raises the\n"
+            "break-even point for every user of the language, so this is a decision\n"
+            "to make deliberately -- shrink the document, or drop a feature.",
+            file=sys.stderr,
         )
-    else:
-        out.append(
-            f"反復するシンボルだけに絞れば関数 {break_even} 個あたりで初めて sigil 化のみを下回るが、"
-            "その時点でも削減幅は 1% 程度にすぎない。これと引き換えに、識別子の意味的アンカーの喪失"
-            "（LLMの推論精度低下）、シンボル表の同期、双方向コーデックの保守を負うことになる。"
-            "**採用しない。**"
+        return 1
+    return 0
+
+
+def self_test() -> int:
+    """The assumptions the report rests on, checked rather than trusted."""
+    failures: list[str] = []
+
+    example = os.path.join(ROOT, "examples", "login.sir")
+    with open(example, encoding="utf-8") as handle:
+        on_disk = handle.read()
+    if on_disk != BASELINE:
+        failures.append(
+            f"the baseline sample is not {example}; the report would measure a "
+            "notation that does not ship"
         )
-    out.append("")
-    out.append(
-        f"**4. 文字種を増やす方向は逆効果。** 非ASCII演算子は {_pct(uni, base)}、"
-        f"日本語識別子は {_pct(jp, base)}。"
-        " BPE は「珍しいバイト列」を安くしない。語彙に無い文字はバイト単位に分解されるため、"
-        " 文字数が減ってもトークン数は増える。しかも結果がトークナイザ依存で、"
-        " 上の2つの表を比べると日本語識別子の比率は大きく振れる（移植性が無い）。"
-    )
-    out.append("")
-    out.append("### 設計への反映")
-    out.append("")
-    out.append(
-        "- 表記は2つに絞る。`strict`（`@db` 等の語キーワード）と `compact`"
-        "（sigil キーワード）。**両者の違いはキーワード表の引き方だけ**で、"
-        "識別子は共通・意味保持。変換は固定表による全単射なのでシンボル表も状態も持たない。"
-    )
-    out.append(
-        "- 識別子インターンは実装しない。上記3の通りコストが利得を上回る。"
-    )
-    out.append(
-        "- REQ-SYN-004 の ASCII 制約は**維持する**。上記4により、緩めても得るものが無い。"
-    )
-    out.append(
-        "- 小文字化は言語仕様として強制しない（8章サンプルを無改変で通すため）。"
-        "代わりに `strictir tokens` が削減余地を数値で提示する。"
-    )
-    return out
+
+    for n in SIZES:
+        for name, source in (
+            ("exhaustive", sir_exhaustive(n)),
+            ("wildcard", sir_wildcard(n)),
+        ):
+            if not accepts(source):
+                failures.append(f"{name} n={n} is rejected by the compiler")
+        if accepts(sir_catch_all(n)):
+            failures.append(
+                f"catch-all n={n} was accepted; the report claims it is rejected"
+            )
+    if not accepts(SIMPLE_SIR):
+        failures.append("the simple-rule sample is rejected by the compiler")
+    if not accepts(BASELINE):
+        failures.append("the baseline sample is rejected by the compiler")
+
+    for label, text in VARIANTS.items():
+        if "\n" in text:
+            failures.append(f"variant {label!r} contains a newline")
+
+    for message in failures:
+        print(f"FAIL: {message}", file=sys.stderr)
+    if failures:
+        return 1
+    print(f"OK: {len(SIZES) * 2 + 2} generated programs behave as the report claims")
+    return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-o", "--output", help="write the report to this path")
+    parser.add_argument("-o", "--output", help="write the report to this file")
+    parser.add_argument("--seed-cache", metavar="DIR", help="populate a tiktoken cache")
     parser.add_argument(
-        "--seed-cache",
-        metavar="DIR",
-        help="populate a tiktoken cache directory from mirrors, then exit",
+        "--check-budget",
+        action="store_true",
+        help=f"fail when the reference document exceeds {REFERENCE_BUDGET_TOKENS} tokens",
+    )
+    parser.add_argument(
+        "--self-test", action="store_true", help="check what the report assumes"
     )
     args = parser.parse_args()
 
     if args.seed_cache:
         seed_cache(args.seed_cache)
         return 0
+    if args.check_budget:
+        return check_budget()
+    if args.self_test:
+        return self_test()
 
     report = build_report()
     if args.output:
@@ -442,7 +784,7 @@ def main() -> int:
             handle.write(report)
         print(f"wrote {args.output}")
     else:
-        print(report)
+        print(report, end="")
     return 0
 
 

@@ -7,3 +7,4 @@ dist/
 .venv/
 out/
 /target/
+.tiktoken_cache/
