@@ -68,10 +68,7 @@ fn ident_part(c: char) -> bool {
 ///
 /// Returns the text to tokenize, which differs from the input only when a single
 /// trailing newline is explicitly tolerated.
-pub fn check_physical_constraints(
-    source: &str,
-    allow_trailing_newline: bool,
-) -> DiagResult<&str> {
+pub fn check_physical_constraints(source: &str, allow_trailing_newline: bool) -> DiagResult<&str> {
     let mut text = source;
     if allow_trailing_newline {
         // A concession to POSIX tooling, never on by default.
@@ -88,16 +85,18 @@ pub fn check_physical_constraints(
             '\u{b}' => "\\v",
             _ => "\\f",
         };
-        return Err(Box::new(Diagnostic::new(
-            diag::NEWLINE_NOT_ALLOWED,
-            format!(
-                "Newline ({named}) at column {}. StrictIR source is a single-line \
+        return Err(Box::new(
+            Diagnostic::new(
+                diag::NEWLINE_NOT_ALLOWED,
+                format!(
+                    "Newline ({named}) at column {}. StrictIR source is a single-line \
                  stream with no line breaks.",
-                index + 1
-            ),
-        )
-        .at(index)
-        .detail("found", named)));
+                    index + 1
+                ),
+            )
+            .at(index)
+            .detail("found", named),
+        ));
     }
     Ok(text)
 }
@@ -118,31 +117,35 @@ pub fn tokenize(source: &str, allow_trailing_newline: bool) -> DiagResult<Vec<To
         }
 
         if !ch.is_ascii() {
-            return Err(Box::new(Diagnostic::new(
-                diag::NON_ASCII_CHARACTER,
-                format!(
-                    "Non-ASCII character {ch:?} (U+{:04X}) at column {}. Identifiers \
+            return Err(Box::new(
+                Diagnostic::new(
+                    diag::NON_ASCII_CHARACTER,
+                    format!(
+                        "Non-ASCII character {ch:?} (U+{:04X}) at column {}. Identifiers \
                      and values must be ASCII.",
-                    ch as u32,
-                    i + 1
-                ),
-            )
-            .at(i)
-            .detail("character", &ch.to_string())
-            .detail("codepoint", &format!("U+{:04X}", ch as u32))));
+                        ch as u32,
+                        i + 1
+                    ),
+                )
+                .at(i)
+                .detail("character", &ch.to_string())
+                .detail("codepoint", &format!("U+{:04X}", ch as u32)),
+            ));
         }
 
         if let Some(opener) = COMMENT_OPENERS.iter().find(|o| text[i..].starts_with(**o)) {
-            return Err(Box::new(Diagnostic::new(
-                diag::COMMENT_NOT_ALLOWED,
-                format!(
-                    "Comment opener {opener:?} at column {}. StrictIR defines no \
+            return Err(Box::new(
+                Diagnostic::new(
+                    diag::COMMENT_NOT_ALLOWED,
+                    format!(
+                        "Comment opener {opener:?} at column {}. StrictIR defines no \
                      comment syntax.",
-                    i + 1
-                ),
-            )
-            .at(i)
-            .detail("opener", opener)));
+                        i + 1
+                    ),
+                )
+                .at(i)
+                .detail("opener", opener),
+            ));
         }
 
         if ch == '@' {
@@ -203,15 +206,17 @@ pub fn tokenize(source: &str, allow_trailing_newline: bool) -> DiagResult<Vec<To
             continue;
         }
 
-        return Err(Box::new(Diagnostic::new(
-            diag::INVALID_CHARACTER,
-            format!(
-                "Character {ch:?} at column {} is not part of the StrictIR alphabet.",
-                i + 1
-            ),
-        )
-        .at(i)
-        .detail("character", &ch.to_string())));
+        return Err(Box::new(
+            Diagnostic::new(
+                diag::INVALID_CHARACTER,
+                format!(
+                    "Character {ch:?} at column {} is not part of the StrictIR alphabet.",
+                    i + 1
+                ),
+            )
+            .at(i)
+            .detail("character", &ch.to_string()),
+        ));
     }
 
     tokens.push(Token {
@@ -291,7 +296,10 @@ mod tests {
     fn multibyte_characters_are_rejected() {
         assert_eq!(code_of("@db 利用者{id:ID!};"), "NON_ASCII_CHARACTER");
         let err = tokenize("@db 利用者{id:ID!};", false).unwrap_err();
-        assert!(err.details.iter().any(|(k, v)| k == "codepoint" && v.contains("U+5229")));
+        assert!(err
+            .details
+            .iter()
+            .any(|(k, v)| k == "codepoint" && v.contains("U+5229")));
     }
 
     #[test]

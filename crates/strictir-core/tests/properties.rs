@@ -12,7 +12,6 @@
 //! so agreeing with it is real evidence.
 
 use strictir_core::ast::*;
-use strictir_core::diag::Diagnostic;
 use strictir_core::check::{check, combination, resolve_axes, Axis};
 use strictir_core::emit::{expand, render};
 use strictir_core::eval::{evaluate, Bindings, Value};
@@ -115,7 +114,11 @@ fn generate(rng: &mut Rng) -> Generated {
         axis_refs.join(","),
         rows.join(",")
     );
-    Generated { source, axes, expected }
+    Generated {
+        source,
+        axes,
+        expected,
+    }
 }
 
 /// An exhaustive table with no wildcards: every combination has its own row.
@@ -154,7 +157,11 @@ fn generate_exhaustive(rng: &mut Rng) -> Generated {
         axis_refs.join(","),
         rows.join(",")
     );
-    Generated { source, axes, expected }
+    Generated {
+        source,
+        axes,
+        expected,
+    }
 }
 
 fn errors(program: &Program) -> Vec<&'static str> {
@@ -167,10 +174,12 @@ fn errors(program: &Program) -> Vec<&'static str> {
 
 fn axes_of(program: &Program) -> Vec<Axis> {
     let function = program.function("F").expect("generated function");
-    resolve_axes(program, function, &mut Vec::new()).expect("axes resolve").axes
+    resolve_axes(program, function, &mut Vec::new())
+        .expect("axes resolve")
+        .axes
 }
 
-fn outcome_for(program: &Program, axes: &[Axis], combo: &[String]) -> String {
+fn outcome_for(program: &Program, combo: &[String]) -> String {
     let function = program.function("F").unwrap();
     let mut bindings = Bindings::new();
     for (expr, value) in function.axes.iter().zip(combo) {
@@ -206,11 +215,17 @@ fn a_shadowed_wildcard_is_reported_as_dead() {
     for _ in 0..60 {
         let generated = generate(&mut rng);
         let program = parse(&generated.source, false).unwrap();
-        if check(&program).iter().any(|d| d.code.name == "WARN_DEAD_ROW") {
+        if check(&program)
+            .iter()
+            .any(|d| d.code.name == "WARN_DEAD_ROW")
+        {
             saw_dead_row = true;
         }
     }
-    assert!(saw_dead_row, "the generator should produce shadowed rows sometimes");
+    assert!(
+        saw_dead_row,
+        "the generator should produce shadowed rows sometimes"
+    );
 }
 
 #[test]
@@ -223,10 +238,9 @@ fn the_table_decides_exactly_what_the_oracle_says() {
         let generated = generate(&mut rng);
         let program = parse(&generated.source, false).expect("generated source parses");
         assert!(errors(&program).is_empty(), "{}", generated.source);
-        let axes = axes_of(&program);
         for (combo, want) in &generated.expected {
             assert_eq!(
-                &outcome_for(&program, &axes, combo),
+                &outcome_for(&program, combo),
                 want,
                 "combination {combo:?} of {}",
                 generated.source
@@ -246,7 +260,10 @@ fn generated_tables_really_contain_wildcards() {
             with_wildcards += 1;
         }
     }
-    assert!(with_wildcards > 20, "only {with_wildcards}/40 had wildcard rows");
+    assert!(
+        with_wildcards > 20,
+        "only {with_wildcards}/40 had wildcard rows"
+    );
 }
 
 #[test]
@@ -290,25 +307,38 @@ fn expanding_a_table_preserves_every_decision() {
                 format!(
                     "[{}]=>{}",
                     row.combination.join(","),
-                    row.outcome.clone().expect("checked table covers everything")
+                    row.outcome
+                        .clone()
+                        .expect("checked table covers everything")
                 )
             })
             .collect();
         let rebuilt_source = format!(
             "{}@fn F(e:E)->R@table({}){{{}}}",
-            render(&Program { entities: sparse.entities.clone(), functions: vec![] }),
-            function.axes.iter().map(Expr::text).collect::<Vec<_>>().join(","),
+            render(&Program {
+                entities: sparse.entities.clone(),
+                functions: vec![]
+            }),
+            function
+                .axes
+                .iter()
+                .map(Expr::text)
+                .collect::<Vec<_>>()
+                .join(","),
             rows.join(",")
         );
         let rebuilt = parse(&rebuilt_source, false).expect("rebuilt source parses");
-        assert!(errors(&rebuilt).is_empty(), "rebuilt table should check clean");
+        assert!(
+            errors(&rebuilt).is_empty(),
+            "rebuilt table should check clean"
+        );
 
         let total: usize = generated.axes.iter().map(Vec::len).product();
         for index in 0..total {
             let combo = combination(&axes, index);
             assert_eq!(
-                outcome_for(&sparse, &axes, &combo),
-                outcome_for(&rebuilt, &axes, &combo),
+                outcome_for(&sparse, &combo),
+                outcome_for(&rebuilt, &combo),
                 "combination {combo:?} of {}",
                 generated.source
             );
@@ -331,8 +361,8 @@ fn row_order_never_changes_a_decision() {
         for index in 0..total {
             let combo = combination(&axes, index);
             assert_eq!(
-                outcome_for(&program, &axes, &combo),
-                outcome_for(&reversed, &axes, &combo),
+                outcome_for(&program, &combo),
+                outcome_for(&reversed, &combo),
                 "combination {combo:?} of {}",
                 generated.source
             );
@@ -352,7 +382,7 @@ fn a_checked_table_decides_every_combination() {
         let total: usize = generated.axes.iter().map(Vec::len).product();
         for index in 0..total {
             let combo = combination(&axes, index);
-            let outcome = outcome_for(&program, &axes, &combo);
+            let outcome = outcome_for(&program, &combo);
             assert!(
                 !outcome.starts_with("<error"),
                 "a checked table must decide {combo:?}, got {outcome}"

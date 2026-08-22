@@ -1,1 +1,0 @@
-@db User{status:Enum[ACTIVE,SUSPENDED]!};@fn Login(u:User)->Res@pre{u.status!=SUSPENDED}{?_#T[=>OK]->OK}@fn Handle(u:User)->Res{?_#T[=>OK]->Login(u)}

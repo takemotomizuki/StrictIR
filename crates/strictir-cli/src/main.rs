@@ -5,7 +5,7 @@
 //! command that needs a valid program checks first and refuses to work on a
 //! rejected one, so a broken table cannot reach an evaluation or a review.
 //!
-//! Argument parsing is written by hand. The surface is four commands and three
+//! Argument parsing is written by hand. The surface is five commands and two
 //! flags, and the core crate has no dependencies; adding one here just to read
 //! `argv` would undo that for anyone vendoring the workspace.
 
@@ -17,6 +17,7 @@ use strictir_core::diag::{response_json, Diagnostic};
 use strictir_core::emit::{expand_text, prettify, render};
 use strictir_core::eval::{evaluate, Bindings, Value};
 use strictir_core::parser::parse;
+use strictir_core::reference;
 
 const USAGE: &str = "\
 strictir - a decision-table language
@@ -26,12 +27,14 @@ USAGE:
     strictir eval   FILE FUNCTION KEY=VALUE... [--json]
     strictir expand FILE [FUNCTION]
     strictir fmt    FILE
+    strictir reference
 
 COMMANDS:
-    check   Validate the tables: coverage, ambiguity, dead rows, references.
-    eval    Evaluate one function against field values.
-    expand  Print the full decision for every combination of the axes.
-    fmt     Print the canonical single-line source (never written back).
+    check      Validate the tables: coverage, ambiguity, dead rows, references.
+    eval       Evaluate one function against field values.
+    expand     Print the full decision for every combination of the axes.
+    fmt        Print the canonical single-line source (never written back).
+    reference  Print the document a model reads to write StrictIR.
 
 OPTIONS:
     --json                     Emit the ch.6 self-correction response.
@@ -62,15 +65,16 @@ struct Flags {
 /// Split flags from positional arguments so they may appear in any order.
 fn split_flags(args: &[String]) -> Result<(Vec<String>, Flags), String> {
     let mut positional = Vec::new();
-    let mut flags = Flags { json: false, allow_trailing_newline: false };
+    let mut flags = Flags {
+        json: false,
+        allow_trailing_newline: false,
+    };
     for arg in args {
         match arg.as_str() {
             "--json" => flags.json = true,
             "--allow-trailing-newline" => flags.allow_trailing_newline = true,
             "-h" | "--help" => return Err("help".to_string()),
-            other if other.starts_with("--") => {
-                return Err(format!("unknown option {other:?}"))
-            }
+            other if other.starts_with("--") => return Err(format!("unknown option {other:?}")),
             other => positional.push(other.to_string()),
         }
     }
@@ -89,14 +93,14 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "eval" => cmd_eval(rest, &flags),
         "expand" => cmd_expand(rest, &flags),
         "fmt" => cmd_fmt(rest, &flags),
+        "reference" => cmd_reference(rest),
         other => Err(format!("unknown command {other:?}")),
     }
 }
 
 /// Read, parse and check a file. Returns the program only when it is accepted.
 fn load(path: &str, flags: &Flags) -> Result<Result<Program, Vec<Diagnostic>>, String> {
-    let source = std::fs::read_to_string(path)
-        .map_err(|e| format!("cannot read {path}: {e}"))?;
+    let source = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     match parse(&source, flags.allow_trailing_newline) {
         Err(diagnostic) => Ok(Err(vec![*diagnostic])),
         Ok(program) => {
@@ -234,4 +238,14 @@ fn cmd_fmt(args: &[String], flags: &Flags) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+fn cmd_reference(args: &[String]) -> Result<ExitCode, String> {
+    if !args.is_empty() {
+        return Err("reference takes no arguments".to_string());
+    }
+    // Redirecting this into docs/AI_REFERENCE.md is how that file is written;
+    // CI diffs the two so the document cannot drift from what the binary says.
+    print!("{}", reference::CORE);
+    Ok(ExitCode::SUCCESS)
 }

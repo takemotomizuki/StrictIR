@@ -1,0 +1,1 @@
+@db Order{total:Int!,limit:Int!,paid:Bool!,region:Enum[JP,US]!};@fn Ship(o:Order)->Res@table(o.paid,o.total>o.limit,o.region){[false,*,*]=>HOLD(ERR_UNPAID),[true,true,*]=>REVIEW(ERR_OVER_LIMIT),[true,false,JP]=>SHIP(JP_COURIER),[true,false,US]=>SHIP(US_COURIER)}

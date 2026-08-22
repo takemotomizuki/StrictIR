@@ -1,0 +1,1 @@
+@db User{status:Enum[ACTIVE,SUSPENDED]!};@fn Login(u:User)->Res@table(u.status){[ACTIVE]=>ALLOW,[SUSPEND]=>DENY(ERR_SUSPENDED)}

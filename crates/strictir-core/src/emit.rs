@@ -122,7 +122,10 @@ pub fn expand(function: &Function, axes: &[Axis]) -> Vec<Expanded> {
         .map(|index| {
             let combo = combination(axes, index);
             let outcome = select_row(function, &combo).map(|row| row.outcome.text());
-            Expanded { combination: combo, outcome }
+            Expanded {
+                combination: combo,
+                outcome,
+            }
         })
         .collect()
 }
@@ -234,11 +237,17 @@ mod tests {
             .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
             .collect();
         // The explicit row must win over both wildcards.
-        assert!(squeezed.contains(&"ADMIN SUSPENDED ALLOW".to_string()), "{text}");
+        assert!(
+            squeezed.contains(&"ADMIN SUSPENDED ALLOW".to_string()),
+            "{text}"
+        );
         assert!(
             squeezed.contains(&"GUEST SUSPENDED DENY(ERR_SUSPENDED)".to_string()),
             "{text}"
         );
-        assert!(!text.lines().any(|l| l.ends_with(' ')), "trailing space: {text:?}");
+        assert!(
+            !text.lines().any(|l| l.ends_with(' ')),
+            "trailing space: {text:?}"
+        );
     }
 }

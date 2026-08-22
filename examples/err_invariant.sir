@@ -1,1 +1,0 @@
-@db User{status:Enum[ACTIVE,DELETED]!};@invariant User.status==DELETED=>Session.count==0;@fn Purge(u:User)->Res{?_#T[=>OK]->u.status=DELETED,OK}

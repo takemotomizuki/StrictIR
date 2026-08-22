@@ -73,7 +73,11 @@ fn resolve_axis(
         let field = lookup_field(program, function, path, found)?;
         match field.ty.domain() {
             Some(domain) => {
-                return Some(Axis { text: axis.text(), domain, predicate: false });
+                return Some(Axis {
+                    text: axis.text(),
+                    domain,
+                    predicate: false,
+                });
             }
             None => {
                 found.push(
@@ -337,12 +341,7 @@ fn check_function(program: &Program, function: &Function, found: &mut Vec<Diagno
     check_coverage(function, axes, total, found);
 }
 
-fn check_coverage(
-    function: &Function,
-    axes: &[Axis],
-    total: usize,
-    found: &mut Vec<Diagnostic>,
-) {
+fn check_coverage(function: &Function, axes: &[Axis], total: usize, found: &mut Vec<Diagnostic>) {
     let mut missing: Vec<String> = Vec::new();
     let mut ambiguous: Vec<(String, Vec<String>)> = Vec::new();
     let mut used = vec![false; function.rows.len()];
@@ -464,13 +463,10 @@ pub fn combination(axes: &[Axis], index: usize) -> Vec<String> {
 }
 
 pub fn row_matches(row: &Row, combo: &[String]) -> bool {
-    row.cells
-        .iter()
-        .zip(combo)
-        .all(|(cell, value)| match cell {
-            Cell::Any => true,
-            Cell::Value(v) => v == value,
-        })
+    row.cells.iter().zip(combo).all(|(cell, value)| match cell {
+        Cell::Any => true,
+        Cell::Value(v) => v == value,
+    })
 }
 
 #[cfg(test)]
@@ -496,30 +492,33 @@ mod tests {
 
     #[test]
     fn an_uncovered_combination_is_rejected() {
-        let source = format!(
-            "{DB}@fn Login(u:User)->Res@table(u.role,u.status){{[ADMIN,*]=>ALLOW}}"
-        );
+        let source =
+            format!("{DB}@fn Login(u:User)->Res@table(u.role,u.status){{[ADMIN,*]=>ALLOW}}");
         assert!(codes(&source).contains(&"MATRIX_INCOMPLETE"));
     }
 
     #[test]
     fn missing_patterns_name_the_combinations() {
-        let source = format!(
-            "{DB}@fn Login(u:User)->Res@table(u.role,u.status){{[ADMIN,*]=>ALLOW}}"
-        );
+        let source =
+            format!("{DB}@fn Login(u:User)->Res@table(u.role,u.status){{[ADMIN,*]=>ALLOW}}");
         let program = parse(&source, false).unwrap();
         let found = check(&program);
-        let d = found.iter().find(|d| d.code.name == "MATRIX_INCOMPLETE").unwrap();
-        let (_, patterns) = d.details.iter().find(|(k, _)| k == "missing_patterns").unwrap();
+        let d = found
+            .iter()
+            .find(|d| d.code.name == "MATRIX_INCOMPLETE")
+            .unwrap();
+        let (_, patterns) = d
+            .details
+            .iter()
+            .find(|(k, _)| k == "missing_patterns")
+            .unwrap();
         assert!(patterns.contains("[GUEST, ACTIVE]"), "{patterns}");
         assert!(patterns.contains("[GUEST, SUSPENDED]"), "{patterns}");
     }
 
     #[test]
     fn a_catch_all_row_is_rejected() {
-        let source = format!(
-            "{DB}@fn Login(u:User)->Res@table(u.role,u.status){{[*,*]=>ALLOW}}"
-        );
+        let source = format!("{DB}@fn Login(u:User)->Res@table(u.role,u.status){{[*,*]=>ALLOW}}");
         assert!(codes(&source).contains(&"CATCH_ALL_NOT_ALLOWED"));
     }
 
@@ -544,10 +543,16 @@ mod tests {
 
     #[test]
     fn resolution_does_not_depend_on_row_order() {
-        let rows = "[ADMIN,*]=>ALLOW,[*,SUSPENDED]=>DENY,[*,ACTIVE]=>ALLOW,[ADMIN,SUSPENDED]=>ALLOW";
-        let reversed = "[ADMIN,SUSPENDED]=>ALLOW,[*,ACTIVE]=>ALLOW,[*,SUSPENDED]=>DENY,[ADMIN,*]=>ALLOW";
-        let a = codes(&format!("{DB}@fn L(u:User)->R@table(u.role,u.status){{{rows}}}"));
-        let b = codes(&format!("{DB}@fn L(u:User)->R@table(u.role,u.status){{{reversed}}}"));
+        let rows =
+            "[ADMIN,*]=>ALLOW,[*,SUSPENDED]=>DENY,[*,ACTIVE]=>ALLOW,[ADMIN,SUSPENDED]=>ALLOW";
+        let reversed =
+            "[ADMIN,SUSPENDED]=>ALLOW,[*,ACTIVE]=>ALLOW,[*,SUSPENDED]=>DENY,[ADMIN,*]=>ALLOW";
+        let a = codes(&format!(
+            "{DB}@fn L(u:User)->R@table(u.role,u.status){{{rows}}}"
+        ));
+        let b = codes(&format!(
+            "{DB}@fn L(u:User)->R@table(u.role,u.status){{{reversed}}}"
+        ));
         assert_eq!(a, b);
         assert!(a.is_empty());
     }
@@ -596,7 +601,10 @@ mod tests {
         // Cells name axis values. A numeric cell has no axis it could belong to,
         // since an axis with numbers in it would not have a finite domain.
         let source = "@db O{total:Int!};@fn F(o:O)->R@table(o.total){[1]=>OK}";
-        assert_eq!(parse(source, false).unwrap_err().code.name, "UNEXPECTED_TOKEN");
+        assert_eq!(
+            parse(source, false).unwrap_err().code.name,
+            "UNEXPECTED_TOKEN"
+        );
     }
 
     #[test]
@@ -634,8 +642,16 @@ mod tests {
     #[test]
     fn combinations_enumerate_the_cross_product() {
         let axes = vec![
-            Axis { text: "a".into(), domain: vec!["X".into(), "Y".into()], predicate: false },
-            Axis { text: "b".into(), domain: vec!["P".into(), "Q".into()], predicate: false },
+            Axis {
+                text: "a".into(),
+                domain: vec!["X".into(), "Y".into()],
+                predicate: false,
+            },
+            Axis {
+                text: "b".into(),
+                domain: vec!["P".into(), "Q".into()],
+                predicate: false,
+            },
         ];
         let all: Vec<Vec<String>> = (0..4).map(|i| combination(&axes, i)).collect();
         assert_eq!(all[0], ["X", "P"]);

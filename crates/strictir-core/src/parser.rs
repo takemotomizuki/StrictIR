@@ -141,14 +141,23 @@ impl Parser {
         }
         self.eat_punct("}")?;
         self.accept_punct(";");
-        Ok(Entity { name: name.text, fields, span: Span(start) })
+        Ok(Entity {
+            name: name.text,
+            fields,
+            span: Span(start),
+        })
     }
 
     fn field(&mut self) -> DiagResult<Field> {
         let name = self.eat_ident("a field name")?;
         self.eat_punct(":")?;
         let (ty, required) = self.ty()?;
-        Ok(Field { name: name.text, ty, required, span: Span(name.offset) })
+        Ok(Field {
+            name: name.text,
+            ty,
+            required,
+            span: Span(name.offset),
+        })
     }
 
     fn ty(&mut self) -> DiagResult<(Type, bool)> {
@@ -184,7 +193,11 @@ impl Parser {
                 let pname = self.eat_ident("a parameter name")?;
                 self.eat_punct(":")?;
                 let pty = self.eat_ident("a parameter type")?;
-                params.push(Param { name: pname.text, ty: pty.text, span: Span(pname.offset) });
+                params.push(Param {
+                    name: pname.text,
+                    ty: pty.text,
+                    span: Span(pname.offset),
+                });
                 if !self.accept_punct(",") {
                     break;
                 }
@@ -221,7 +234,14 @@ impl Parser {
         self.eat_punct("}")?;
         self.accept_punct(";");
 
-        Ok(Function { name: name.text, params, returns, axes, rows, span: Span(start) })
+        Ok(Function {
+            name: name.text,
+            params,
+            returns,
+            axes,
+            rows,
+            span: Span(start),
+        })
     }
 
     fn row(&mut self) -> DiagResult<Row> {
@@ -242,7 +262,11 @@ impl Parser {
         self.eat_punct("]")?;
         self.eat_punct("=>")?;
         let outcome = self.outcome()?;
-        Ok(Row { cells, outcome, span: Span(start) })
+        Ok(Row {
+            cells,
+            outcome,
+            span: Span(start),
+        })
     }
 
     fn outcome(&mut self) -> DiagResult<Outcome> {
@@ -254,7 +278,11 @@ impl Parser {
             }
             self.eat_punct(")")?;
         }
-        Ok(Outcome { name: name.text, detail, span: Span(name.offset) })
+        Ok(Outcome {
+            name: name.text,
+            detail,
+            span: Span(name.offset),
+        })
     }
 
     // -- expressions ---------------------------------------------------
@@ -385,7 +413,10 @@ mod tests {
         assert_eq!(login.rows.len(), 3);
         assert_eq!(login.rows[0].cells[0], Cell::Value("ADMIN".into()));
         assert_eq!(login.rows[0].cells[1], Cell::Any);
-        assert_eq!(login.rows[1].outcome.detail.as_deref(), Some("ERR_SUSPENDED"));
+        assert_eq!(
+            login.rows[1].outcome.detail.as_deref(),
+            Some("ERR_SUSPENDED")
+        );
     }
 
     #[test]
@@ -445,15 +476,15 @@ mod tests {
         // The earlier design allowed `?cond->outcome`; tables replaced it, and
         // `?` is not even in the alphabet any more -- a firmer rejection than a
         // grammar error, and a clearer one to act on.
-        assert_eq!(err("@fn F(u:User)->R{?u.status==A->OK}"), "INVALID_CHARACTER");
+        assert_eq!(
+            err("@fn F(u:User)->R{?u.status==A->OK}"),
+            "INVALID_CHARACTER"
+        );
     }
 
     #[test]
     fn unterminated_table_reports_eof() {
-        assert_eq!(
-            err("@fn F(u:User)->R@table(u.a){[A]=>OK"),
-            "UNEXPECTED_EOF"
-        );
+        assert_eq!(err("@fn F(u:User)->R@table(u.a){[A]=>OK"), "UNEXPECTED_EOF");
     }
 
     #[test]

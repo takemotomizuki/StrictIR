@@ -18,10 +18,11 @@ pub mod emit;
 pub mod eval;
 pub mod lexer;
 pub mod parser;
+pub mod reference;
 
 pub use ast::Program;
 pub use check::check;
+pub use diag::{Diagnostic, Severity};
 pub use emit::{prettify, render};
 pub use eval::{evaluate, Bindings, Value};
-pub use diag::{Diagnostic, Severity};
 pub use parser::parse;

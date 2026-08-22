@@ -48,8 +48,14 @@ fn an_incomplete_table_is_rejected() {
     let out = run(&["check", path.to_str().unwrap(), "--json"]);
     assert_eq!(code(&out), 1);
     let json = stdout(&out);
-    assert!(json.contains(r#""error_code":"MATRIX_INCOMPLETE""#), "{json}");
-    assert!(json.contains(r#""missing_patterns":["[B, X]","[B, Y]"]"#), "{json}");
+    assert!(
+        json.contains(r#""error_code":"MATRIX_INCOMPLETE""#),
+        "{json}"
+    );
+    assert!(
+        json.contains(r#""missing_patterns":["[B, X]","[B, Y]"]"#),
+        "{json}"
+    );
     assert!(json.contains(r#""fix":"#), "{json}");
 }
 
@@ -64,7 +70,11 @@ fn a_trailing_newline_is_rejected_unless_allowed() {
     let path = source_file("newline", "@db U{a:ID!};\n");
     assert_eq!(code(&run(&["check", path.to_str().unwrap()])), 1);
     assert_eq!(
-        code(&run(&["check", path.to_str().unwrap(), "--allow-trailing-newline"])),
+        code(&run(&[
+            "check",
+            path.to_str().unwrap(),
+            "--allow-trailing-newline"
+        ])),
         0
     );
 }
@@ -101,9 +111,15 @@ fn expand_recovers_the_exhaustive_table() {
         .collect();
     // Four sparse rows describe four combinations; all of them are shown.
     assert!(rows.contains(&"GUEST ACTIVE ALLOW".to_string()), "{text}");
-    assert!(rows.contains(&"GUEST SUSPENDED DENY(ERR_SUSPENDED)".to_string()), "{text}");
+    assert!(
+        rows.contains(&"GUEST SUSPENDED DENY(ERR_SUSPENDED)".to_string()),
+        "{text}"
+    );
     assert!(rows.contains(&"ADMIN ACTIVE ALLOW".to_string()), "{text}");
-    assert!(rows.contains(&"ADMIN SUSPENDED ALLOW".to_string()), "{text}");
+    assert!(
+        rows.contains(&"ADMIN SUSPENDED ALLOW".to_string()),
+        "{text}"
+    );
 }
 
 #[test]
@@ -129,6 +145,83 @@ fn json_output_carries_the_canonical_source_on_success() {
     let json = stdout(&out);
     assert!(json.contains(r#""status":"OK""#), "{json}");
     assert!(json.contains(r#""source":"@db User{"#), "{json}");
+}
+
+#[test]
+fn the_reference_is_obtainable_from_the_binary() {
+    // A model needs this document in context to write the language at all, so
+    // it has to come out of the tool the model already has, not out of a repo.
+    let out = run(&["reference"]);
+    assert_eq!(code(&out), 0);
+    let text = stdout(&out);
+    assert!(text.starts_with("# StrictIR"), "{text}");
+    assert!(text.contains("@table"), "{text}");
+    assert_eq!(text, strictir_core::reference::CORE);
+}
+
+#[test]
+fn the_reference_matches_the_generated_document() {
+    // docs/AI_REFERENCE.md is `strictir reference` redirected into a file. If
+    // the two drift, a model reading the repo learns a language the binary
+    // does not check.
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("workspace root");
+    let doc = std::fs::read_to_string(repo.join("docs/AI_REFERENCE.md"))
+        .expect("docs/AI_REFERENCE.md exists");
+    assert_eq!(
+        doc,
+        strictir_core::reference::CORE,
+        "regenerate it: strictir reference > docs/AI_REFERENCE.md"
+    );
+}
+
+#[test]
+fn every_example_says_what_it_is_meant_to_say() {
+    // An example that stopped compiling teaches the wrong language to whoever
+    // reads it next, and nothing else in the suite looks at these files.
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("workspace root");
+    let dir = repo.join("examples");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).expect("examples/ exists") {
+        let path = entry.expect("entry").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("sir") {
+            continue;
+        }
+        seen += 1;
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let bytes = std::fs::read(&path).expect("read example");
+        // REQ-SYN-001 is a property of the bytes on disk, not just of the lexer.
+        if !name.starts_with("err_newline") {
+            assert!(!bytes.ends_with(b"\n"), "{name} ends with a newline");
+        }
+        let out = run(&["check", path.to_str().unwrap(), "--json"]);
+        let expect_rejection = name.starts_with("err_");
+        assert_eq!(
+            code(&out) == 1,
+            expect_rejection,
+            "{name}: {}{}",
+            stdout(&out),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if expect_rejection {
+            // The file name names the diagnostic it is an example of.
+            let expected = name
+                .trim_start_matches("err_")
+                .trim_end_matches(".sir")
+                .to_uppercase();
+            assert!(
+                stdout(&out).contains(&expected),
+                "{name} should report {expected}: {}",
+                stdout(&out)
+            );
+        }
+    }
+    assert!(seen >= 4, "examples/ has {seen} .sir files");
 }
 
 #[test]

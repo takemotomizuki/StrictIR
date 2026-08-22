@@ -163,10 +163,29 @@ impl Diagnostic {
     }
 
     fn write_json(&self, out: &mut String) {
-        let key = if self.is_error() { "error_code" } else { "warning_code" };
-        let _ = write!(out, "{{{}:{}", json_string(key), json_string(self.code.name));
-        let _ = write!(out, ",{}:{}", json_string("requirement"), json_string(self.code.requirement));
-        let _ = write!(out, ",{}:{}", json_string("target_symbol"), json_string(&self.target));
+        let key = if self.is_error() {
+            "error_code"
+        } else {
+            "warning_code"
+        };
+        let _ = write!(
+            out,
+            "{{{}:{}",
+            json_string(key),
+            json_string(self.code.name)
+        );
+        let _ = write!(
+            out,
+            ",{}:{}",
+            json_string("requirement"),
+            json_string(self.code.requirement)
+        );
+        let _ = write!(
+            out,
+            ",{}:{}",
+            json_string("target_symbol"),
+            json_string(&self.target)
+        );
         let _ = write!(out, ",{}:{{", json_string("details"));
         for (i, (k, v)) in self.details.iter().enumerate() {
             if i > 0 {
@@ -177,8 +196,18 @@ impl Diagnostic {
         if !self.details.is_empty() {
             out.push(',');
         }
-        let _ = write!(out, "{}:{}}}", json_string("message"), json_string(&self.message));
-        let _ = write!(out, ",{}:{}", json_string("fix"), json_string(self.code.fix));
+        let _ = write!(
+            out,
+            "{}:{}}}",
+            json_string("message"),
+            json_string(&self.message)
+        );
+        let _ = write!(
+            out,
+            ",{}:{}",
+            json_string("fix"),
+            json_string(self.code.fix)
+        );
         if let Some(offset) = self.offset {
             let _ = write!(out, ",{}:{}", json_string("column"), offset + 1);
         }
@@ -198,15 +227,40 @@ pub fn response_json(diagnostics: &[Diagnostic], source: Option<&str>) -> String
     let mut out = String::from("{");
     match errors.first() {
         Some(primary) => {
-            let _ = write!(out, "{}:{}", json_string("status"), json_string("COMPILE_ERROR"));
-            let _ = write!(out, ",{}:{}", json_string("error_code"), json_string(primary.code.name));
-            let _ = write!(out, ",{}:{}", json_string("target_symbol"), json_string(&primary.target));
+            let _ = write!(
+                out,
+                "{}:{}",
+                json_string("status"),
+                json_string("COMPILE_ERROR")
+            );
+            let _ = write!(
+                out,
+                ",{}:{}",
+                json_string("error_code"),
+                json_string(primary.code.name)
+            );
+            let _ = write!(
+                out,
+                ",{}:{}",
+                json_string("target_symbol"),
+                json_string(&primary.target)
+            );
             let _ = write!(out, ",{}:{{", json_string("details"));
             for (k, v) in &primary.details {
                 let _ = write!(out, "{}:{},", json_string(k), v);
             }
-            let _ = write!(out, "{}:{}}}", json_string("message"), json_string(&primary.message));
-            let _ = write!(out, ",{}:{}", json_string("fix"), json_string(primary.code.fix));
+            let _ = write!(
+                out,
+                "{}:{}}}",
+                json_string("message"),
+                json_string(&primary.message)
+            );
+            let _ = write!(
+                out,
+                ",{}:{}",
+                json_string("fix"),
+                json_string(primary.code.fix)
+            );
         }
         None => {
             let _ = write!(out, "{}:{}", json_string("status"), json_string("OK"));
@@ -326,7 +380,11 @@ mod tests {
     fn every_code_has_a_remedy_and_a_requirement() {
         for code in ALL {
             assert!(!code.fix.is_empty(), "{} has no fix", code.name);
-            assert!(code.fix.ends_with('.'), "{} fix is not a sentence", code.name);
+            assert!(
+                code.fix.ends_with('.'),
+                "{} fix is not a sentence",
+                code.name
+            );
             assert!(code.requirement.starts_with("REQ-"), "{}", code.name);
         }
     }

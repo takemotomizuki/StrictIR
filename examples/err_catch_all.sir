@@ -1,0 +1,1 @@
+@db User{role:Enum[GUEST,ADMIN]!,status:Enum[ACTIVE,SUSPENDED]!};@fn Login(u:User)->Res@table(u.role,u.status){[*,*]=>ALLOW}

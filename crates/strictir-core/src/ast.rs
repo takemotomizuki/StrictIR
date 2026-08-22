@@ -267,20 +267,34 @@ mod tests {
     fn specificity_counts_pinned_axes() {
         let row = |cells: Vec<Cell>| Row {
             cells,
-            outcome: Outcome { name: "OK".into(), detail: None, span: Span(0) },
+            outcome: Outcome {
+                name: "OK".into(),
+                detail: None,
+                span: Span(0),
+            },
             span: Span(0),
         };
         assert_eq!(row(vec![Cell::Any, Cell::Any]).specificity(), 0);
-        assert_eq!(row(vec![Cell::Value("ADMIN".into()), Cell::Any]).specificity(), 1);
         assert_eq!(
-            row(vec![Cell::Value("ADMIN".into()), Cell::Value("ACTIVE".into())]).specificity(),
+            row(vec![Cell::Value("ADMIN".into()), Cell::Any]).specificity(),
+            1
+        );
+        assert_eq!(
+            row(vec![
+                Cell::Value("ADMIN".into()),
+                Cell::Value("ACTIVE".into())
+            ])
+            .specificity(),
             2
         );
     }
 
     #[test]
     fn bool_and_enum_have_finite_domains() {
-        assert_eq!(Type::Bool.domain(), Some(vec!["false".into(), "true".into()]));
+        assert_eq!(
+            Type::Bool.domain(),
+            Some(vec!["false".into(), "true".into()])
+        );
         assert_eq!(
             Type::Enum(vec!["A".into(), "B".into()]).domain(),
             Some(vec!["A".into(), "B".into()])

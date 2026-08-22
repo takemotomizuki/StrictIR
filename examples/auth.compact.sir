@@ -1,1 +1,0 @@
-$User{id:ID!,status:Enum[ACTIVE,SUSPENDED]!};%User.status==DELETED=>Session.count==0;^AuthMatrix{[CUSTOMER,ACTIVE]=>ALLOW,[CUSTOMER,SUSPENDED]=>DENY(ERR_SUSPENDED)};`Login(u:User)->Res"{u.status!=SUSPENDED}{?u.status==ACTIVE~[ACTIVE=>ALLOW]->ALLOW;?_~[=>DENY]->DENY}

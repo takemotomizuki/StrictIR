@@ -83,7 +83,11 @@ fn missing(path: &str) -> Box<Diagnostic> {
 }
 
 /// Evaluate one function against supplied field values.
-pub fn evaluate(program: &Program, function_name: &str, bindings: &Bindings) -> DiagResult<Outcome> {
+pub fn evaluate(
+    program: &Program,
+    function_name: &str,
+    bindings: &Bindings,
+) -> DiagResult<Outcome> {
     let Some(function) = program.function(function_name) else {
         return Err(Box::new(
             Diagnostic::new(
@@ -259,13 +263,21 @@ mod tests {
     #[test]
     fn the_most_specific_row_wins() {
         // (ADMIN, SUSPENDED) is matched by three rows; the explicit one decides.
-        let outcome = run(SAMPLE, "Login", &[("u.role", "ADMIN"), ("u.status", "SUSPENDED")]);
+        let outcome = run(
+            SAMPLE,
+            "Login",
+            &[("u.role", "ADMIN"), ("u.status", "SUSPENDED")],
+        );
         assert_eq!(outcome.unwrap().name, "ALLOW");
     }
 
     #[test]
     fn wildcards_apply_where_nothing_is_more_specific() {
-        let outcome = run(SAMPLE, "Login", &[("u.role", "GUEST"), ("u.status", "SUSPENDED")]);
+        let outcome = run(
+            SAMPLE,
+            "Login",
+            &[("u.role", "GUEST"), ("u.status", "SUSPENDED")],
+        );
         let outcome = outcome.unwrap();
         assert_eq!(outcome.name, "DENY");
         assert_eq!(outcome.detail.as_deref(), Some("ERR_SUSPENDED"));
@@ -303,13 +315,21 @@ mod tests {
         let over = run(
             source,
             "Approve",
-            &[("o.status", "PENDING"), ("o.total", "150"), ("o.limit", "100")],
+            &[
+                ("o.status", "PENDING"),
+                ("o.total", "150"),
+                ("o.limit", "100"),
+            ],
         );
         assert_eq!(over.unwrap().name, "HOLD");
         let under = run(
             source,
             "Approve",
-            &[("o.status", "PENDING"), ("o.total", "50"), ("o.limit", "100")],
+            &[
+                ("o.status", "PENDING"),
+                ("o.total", "50"),
+                ("o.limit", "100"),
+            ],
         );
         assert_eq!(under.unwrap().name, "APPROVE");
     }
@@ -318,11 +338,15 @@ mod tests {
     fn boolean_connectives_evaluate() {
         let source = "@db O{a:Int!,b:Int!};@fn F(o:O)->R@table(o.a>0&&o.b>0){[true]=>BOTH,[false]=>NOT_BOTH}";
         assert_eq!(
-            run(source, "F", &[("o.a", "1"), ("o.b", "1")]).unwrap().name,
+            run(source, "F", &[("o.a", "1"), ("o.b", "1")])
+                .unwrap()
+                .name,
             "BOTH"
         );
         assert_eq!(
-            run(source, "F", &[("o.a", "1"), ("o.b", "0")]).unwrap().name,
+            run(source, "F", &[("o.a", "1"), ("o.b", "0")])
+                .unwrap()
+                .name,
             "NOT_BOTH"
         );
     }
@@ -346,7 +370,8 @@ mod tests {
 
     #[test]
     fn ordering_non_numbers_is_refused() {
-        let source = "@db U{a:Enum[X,Y]!,b:Enum[X,Y]!};@fn F(u:U)->R@table(u.a>u.b){[true]=>A,[false]=>B}";
+        let source =
+            "@db U{a:Enum[X,Y]!,b:Enum[X,Y]!};@fn F(u:U)->R@table(u.a>u.b){[true]=>A,[false]=>B}";
         let program = parse(source, false).unwrap();
         let mut bindings = Bindings::new();
         bindings.set("u.a", Value::Str("X".into()));
