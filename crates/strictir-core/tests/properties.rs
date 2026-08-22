@@ -317,7 +317,7 @@ fn expanding_a_table_preserves_every_decision() {
             "{}@fn F(e:E)->R@table({}){{{}}}",
             render(&Program {
                 entities: sparse.entities.clone(),
-                functions: vec![]
+                ..Program::default()
             }),
             function
                 .axes

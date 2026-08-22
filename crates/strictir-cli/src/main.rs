@@ -46,6 +46,12 @@ EXIT CODES:
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Asking for help is not a usage error: it goes to stdout and succeeds, so
+    // that `strictir --help | less` works and a setup script does not stop here.
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
     match run(&args) {
         Ok(code) => code,
         Err(message) => {
@@ -73,7 +79,7 @@ fn split_flags(args: &[String]) -> Result<(Vec<String>, Flags), String> {
         match arg.as_str() {
             "--json" => flags.json = true,
             "--allow-trailing-newline" => flags.allow_trailing_newline = true,
-            "-h" | "--help" => return Err("help".to_string()),
+            // -h/--help never reaches here; main answers it before dispatching.
             other if other.starts_with("--") => return Err(format!("unknown option {other:?}")),
             other => positional.push(other.to_string()),
         }

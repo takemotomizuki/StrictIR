@@ -15,6 +15,7 @@
 
 use crate::ast::*;
 use crate::diag::{self, json_array, Diagnostic};
+use crate::eval::select_row;
 
 /// Cross products beyond this are refused rather than checked. A table this
 /// wide is unmanageable by a reader long before it is slow to verify.
@@ -41,7 +42,192 @@ pub fn check(program: &Program) -> Vec<Diagnostic> {
     for function in &program.functions {
         check_function(program, function, &mut found);
     }
+    for constraint in &program.constraints {
+        check_constraint(program, constraint, &mut found);
+    }
     found
+}
+
+/// Prove the table satisfies what its author said any correct table must do.
+///
+/// Everything else the checker does compares the table with itself. This
+/// compares it with a claim nobody derived from it, which is the only check
+/// here that a model filling in its own holes cannot satisfy by construction.
+fn check_constraint(program: &Program, constraint: &Constraint, found: &mut Vec<Diagnostic>) {
+    let Some(function) = program.function(&constraint.function) else {
+        found.push(
+            Diagnostic::new(
+                diag::UNKNOWN_FUNCTION,
+                format!(
+                    "@must names {:?}, which is not a table in this program.",
+                    constraint.function
+                ),
+            )
+            .at(constraint.span.0)
+            .target(&constraint.function)
+            .detail("function", &constraint.function),
+        );
+        return;
+    };
+    // Without resolvable axes there is nothing to enumerate; check_function has
+    // already said why.
+    let Some(resolved) = resolve_axes(program, function, &mut Vec::new()) else {
+        return;
+    };
+    let axes = &resolved.axes;
+    let total: usize = axes.iter().map(|a| a.domain.len().max(1)).product();
+    if total > MAX_COMBINATIONS {
+        return;
+    }
+
+    for claim in &constraint.claims {
+        let mut applied = 0usize;
+        let mut could_fail = false;
+        let mut violation: Option<(Vec<String>, String)> = None;
+
+        for index in 0..total {
+            let combo = combination(axes, index);
+            let holds = match claim_condition(&claim.when, axes, &combo) {
+                Ok(holds) => holds,
+                Err(reason) => {
+                    found.push(
+                        Diagnostic::new(
+                            diag::CONSTRAINT_NOT_CHECKABLE,
+                            format!(
+                                "@must {} reads {reason}, which is not an axis of {:?}, so \
+                                 whether it holds cannot be decided from the table.",
+                                constraint.function, function.name
+                            ),
+                        )
+                        .at(claim.span.0)
+                        .target(&function.name)
+                        .detail("claim", &claim.text())
+                        .detail("reads", &reason),
+                    );
+                    return;
+                }
+            };
+            if !holds {
+                continue;
+            }
+            applied += 1;
+
+            let Some(row) = select_row(function, &combo) else {
+                // Uncovered: MATRIX_INCOMPLETE already says so, and reporting
+                // the same hole twice would bury it.
+                continue;
+            };
+            let matches = row.outcome.name == claim.outcome;
+            // A claim can only fail where the outcome it names is reachable at
+            // all; otherwise it is satisfied by an absence, not by a decision.
+            if claim.forbidden == matches && violation.is_none() {
+                violation = Some((combo.clone(), row.outcome.text()));
+            }
+            if function
+                .rows
+                .iter()
+                .any(|candidate| candidate.outcome.name == claim.outcome)
+            {
+                could_fail = true;
+            }
+        }
+
+        if let Some((combo, outcome)) = violation {
+            let requirement = if claim.forbidden {
+                format!("must not be {}", claim.outcome)
+            } else {
+                format!("must be {}", claim.outcome)
+            };
+            found.push(
+                Diagnostic::new(
+                    diag::INVARIANT_VIOLATED,
+                    format!(
+                        "[{}] decides {outcome}, but @must {} says it {requirement}.",
+                        combo.join(", "),
+                        constraint.function
+                    ),
+                )
+                .at(claim.span.0)
+                .target(&function.name)
+                .detail("claim", &claim.text())
+                .detail("combination", &format!("[{}]", combo.join(", ")))
+                .detail("outcome", &outcome),
+            );
+            continue;
+        }
+
+        if applied == 0 || !could_fail {
+            let why = if applied == 0 {
+                "no combination of the axes satisfies its condition".to_string()
+            } else {
+                format!("no row of the table can produce {}", claim.outcome)
+            };
+            found.push(
+                Diagnostic::new(
+                    diag::VACUOUS_CONSTRAINT,
+                    format!(
+                        "@must {} claims {}, which cannot fail: {why}.",
+                        constraint.function,
+                        claim.text()
+                    ),
+                )
+                .at(claim.span.0)
+                .target(&function.name)
+                .detail("claim", &claim.text())
+                .detail("reason", &why),
+            );
+        }
+    }
+}
+
+/// Whether a claim's condition holds for one combination.
+///
+/// The condition may only read the table's own axes: an axis value is what a
+/// combination assigns, and anything else -- another field, a call, a constant
+/// comparison -- is not decided by it. Returning the offending text rather than
+/// skipping the claim keeps a constraint from silently guarding nothing.
+fn claim_condition(expr: &Expr, axes: &[Axis], combo: &[String]) -> Result<bool, String> {
+    // A predicate axis is itself the condition; the combination holds its truth.
+    if let Some(position) = axes.iter().position(|a| a.text == expr.text()) {
+        if axes[position].predicate {
+            return Ok(combo[position] == "true");
+        }
+    }
+    match expr {
+        Expr::And(l, r, _) => {
+            Ok(claim_condition(l, axes, combo)? && claim_condition(r, axes, combo)?)
+        }
+        Expr::Or(l, r, _) => {
+            Ok(claim_condition(l, axes, combo)? || claim_condition(r, axes, combo)?)
+        }
+        Expr::Not(e, _) => Ok(!claim_condition(e, axes, combo)?),
+        Expr::Compare(op, l, r, _) => {
+            let left = claim_value(l, axes, combo)?;
+            let right = claim_value(r, axes, combo)?;
+            Ok(match op {
+                CompareOp::Eq => left == right,
+                CompareOp::Ne => left != right,
+                // Ordering on axis values is not defined: an enum's declaration
+                // order is not a ranking, and a predicate axis is already a
+                // comparison. Say so instead of inventing an answer.
+                _ => return Err(format!("the ordering comparison {:?}", expr.text())),
+            })
+        }
+        Expr::Path(_, _) | Expr::Num(_, _) => Err(format!("{:?}", expr.text())),
+    }
+}
+
+/// One side of a comparison: an axis's value for this combination, or a literal.
+fn claim_value(expr: &Expr, axes: &[Axis], combo: &[String]) -> Result<String, String> {
+    if let Some(position) = axes.iter().position(|a| a.text == expr.text()) {
+        return Ok(combo[position].clone());
+    }
+    match expr {
+        // A bare identifier is a literal value, as it is inside a predicate.
+        Expr::Path(parts, _) if parts.len() == 1 => Ok(parts[0].clone()),
+        Expr::Num(n, _) => Ok(n.to_string()),
+        other => Err(format!("{:?}", other.text())),
+    }
 }
 
 /// Resolve a function's axes, or report why they cannot be resolved.

@@ -35,8 +35,10 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # The reference document is a fixed cost every user of the language pays, so it
-# is capped. See crates/strictir-core/src/reference.rs.
-REFERENCE_BUDGET_TOKENS = 350
+# is capped. Raised from 350 to 450 when `@must` was added: the constraint layer
+# is what a model cannot satisfy by construction, and safety was chosen over the
+# smaller document deliberately. See crates/strictir-core/src/reference.rs.
+REFERENCE_BUDGET_TOKENS = 450
 
 # --------------------------------------------------------------------------
 # Tokenizer access

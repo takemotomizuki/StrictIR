@@ -236,10 +236,41 @@ pub struct Function {
     pub span: Span,
 }
 
+/// One property a table must have, written by whoever decides what the program
+/// is for rather than by whoever fills the table in.
+///
+/// `u.status==SUSPENDED=>!ALLOW` reads: wherever the condition holds, the
+/// outcome must not be ALLOW. The comparison is on the outcome's name alone, so
+/// a claim does not have to be rewritten when a row gains or changes a detail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Claim {
+    pub when: Expr,
+    /// `!Outcome` -- the outcome is forbidden rather than required.
+    pub forbidden: bool,
+    pub outcome: String,
+    pub span: Span,
+}
+
+impl Claim {
+    pub fn text(&self) -> String {
+        let bang = if self.forbidden { "!" } else { "" };
+        format!("{}=>{bang}{}", self.when.text(), self.outcome)
+    }
+}
+
+/// The claims made about one table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Constraint {
+    pub function: String,
+    pub claims: Vec<Claim>,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Program {
     pub entities: Vec<Entity>,
     pub functions: Vec<Function>,
+    pub constraints: Vec<Constraint>,
 }
 
 impl Program {
@@ -249,6 +280,11 @@ impl Program {
 
     pub fn function(&self, name: &str) -> Option<&Function> {
         self.functions.iter().find(|f| f.name == name)
+    }
+
+    /// Every constraint written about one table.
+    pub fn constraints_on<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Constraint> {
+        self.constraints.iter().filter(move |c| c.function == name)
     }
 }
 

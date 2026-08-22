@@ -30,7 +30,7 @@
 
 ```text
 program = { decl }
-decl    = db | fn
+decl    = db | fn | must
 db      = "@db" IDENT "{" [ field { "," field } ] "}" [ ";" ]
 field   = IDENT ":" type
 type    = "Enum" "[" IDENT { "," IDENT } "]" [ "!" ] | IDENT [ "!" ]
@@ -41,6 +41,8 @@ axis    = expr
 row     = "[" cell { "," cell } "]" "=>" outcome
 cell    = "*" | IDENT
 outcome = IDENT [ "(" IDENT ")" ]
+must    = "@must" IDENT "{" claim { "," claim } "}" [ ";" ]
+claim   = expr "=>" [ "!" ] IDENT
 
 expr    = or
 or      = and { "||" and }
@@ -109,6 +111,8 @@ ALLOW から DENY に変わる。同じ表が2つの意味を持つ記法は、A
    列挙値の綴り誤りは、黙って通せば「決して一致しない行」になる。
 6. **規模**（`TABLE_TOO_LARGE`）— 直積が 65,536 を超える表は検査せず拒否する。
    読める大きさをとうに超えている。
+7. **制約**（`INVARIANT_VIOLATED` / `VACUOUS_CONSTRAINT` /
+   `CONSTRAINT_NOT_CHECKABLE`）— 下記 §5.2。
 
 ### 5.1 総取り禁止が置いている前提
 
@@ -142,6 +146,40 @@ ALLOW から DENY に変わる。同じ表が2つの意味を持つ記法は、A
 である。値段は `docs/TOKENS.md` にあり、8×8 の表で 105 対 148 トークン
 （Python+テスト比 0.10x 対 0.15x）である。詳細な導入は
 [`docs/GUIDE.md` §4](GUIDE.md#4-総取り--を禁じている理由)。
+
+### 5.2 制約（`@must`）— 人間が書く側
+
+§5 の1〜6は、**すべて表を表自身と照合している**。全組合せが決まっていること、
+行が食い違わないこと、名前が宣言されていること——どれも「その判定が
+望まれたものか」は何も言わない。表を AI が書くなら、検査器が照合している
+相手は AI が書いたものだけになる。
+
+`@must` はその欠けている側である。**表が満たすべき性質を人間が書き、
+検査器が全組合せについて証明する。**
+
+```
+@must Login{u.status==SUSPENDED=>!ALLOW,u.role==ADMIN=>ALLOW};
+```
+
+- 条件（`=>` の左）は**その表の軸だけ**を読む式である。列挙軸は値との
+  `==` / `!=`、述語軸はそのまま真偽値として使える。軸でないものを読むと
+  `CONSTRAINT_NOT_CHECKABLE`——組合せから決まらないものを黙って飛ばすと、
+  制約が何も守っていない状態になるため。
+- 結論（`=>` の右）は結果の**名前**である。`!` を付けると禁止を意味する。
+  `DENY(ERR_SUSPENDED)` は `DENY` と一致する。詳細まで一致を求めると、
+  行の詳細を変えるたびに制約を書き直すことになり、それはこの言語が
+  避けている二重記述そのものになる。
+- 条件が成り立つ全組合せについて、勝った行の結果を照合する。反すれば
+  `INVARIANT_VIOLATED` で、**どの組合せがどう決まったか**を返す。
+
+**空振りする制約はエラーである**（`VACUOUS_CONSTRAINT`）。
+条件がどの組合せでも成り立たない場合（値の綴り誤りを含む）と、
+禁止した結果をどの行も出さない場合の両方を指す。守っていない見張りは、
+守っている見張りと見分けが付かない——これは制約という機能の最悪の失敗形なので、
+警告ではなくエラーにしてある。
+
+**AI は `@must` を書き換えて通してはならない。** 直すのは表の側である。
+`INVARIANT_VIOLATED` の `fix` にもそう書いてある。
 
 ## 6. 評価
 
@@ -187,6 +225,9 @@ ALLOW から DENY に変わる。同じ表が2つの意味を持つ記法は、A
 | `TABLE_ARITY_MISMATCH` | エラー | 行のセル数が軸の数と違う |
 | `TABLE_TOO_LARGE` | エラー | 直積が検査可能な範囲を超えた |
 | `AXIS_NOT_FINITE` | エラー | 軸のドメインが有限でない |
+| `INVARIANT_VIOLATED` | エラー | 表の判定が `@must` に反している |
+| `VACUOUS_CONSTRAINT` | エラー | `@must` が空振りしていて何も守っていない |
+| `CONSTRAINT_NOT_CHECKABLE` | エラー | `@must` が軸でないものを読んでいる |
 | `UNKNOWN_FUNCTION` | エラー | その名前の表は宣言されていない（評価時） |
 | `MISSING_BINDING` | エラー | 軸が読む値が渡されていない（評価時） |
 

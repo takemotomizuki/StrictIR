@@ -106,6 +106,20 @@ codes! {
         "Axis has no finite set of values, so coverage cannot be checked.",
         "Use an enum field, or a predicate such as 'o.total>o.limit' which is true or false.";
 
+    // Constraints (requirements ch. 3.1, REQ-VAL-004). These are the author's
+    // half of the program: the table says what is decided, `@must` says what
+    // any correct table has to do. A model repairing a table must not be able
+    // to repair it past one of these.
+    INVARIANT_VIOLATED => "INVARIANT_VIOLATED", Severity::Error, "REQ-VAL-004",
+        "The table decides a case in a way an @must forbids.",
+        "Change the row for the reported combination. Never weaken the @must to fit the table.";
+    VACUOUS_CONSTRAINT => "VACUOUS_CONSTRAINT", Severity::Error, "REQ-VAL-004",
+        "The constraint cannot fail for any combination, so it guards nothing.",
+        "Check the spelling of the values and the outcome; a guard that cannot fire is not a guard.";
+    CONSTRAINT_NOT_CHECKABLE => "CONSTRAINT_NOT_CHECKABLE", Severity::Error, "REQ-VAL-004",
+        "The constraint reads something that is not an axis of the table.",
+        "Write the condition in terms of the table's axes, or add the field as an axis.";
+
     // Evaluation. These reach a host embedding the runtime, where the remedy is
     // to change the call rather than the program, so they carry their own fix.
     UNKNOWN_FUNCTION => "UNKNOWN_FUNCTION", Severity::Error, "REQ-VAL-002",

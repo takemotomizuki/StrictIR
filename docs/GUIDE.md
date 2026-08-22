@@ -7,10 +7,8 @@
 
 ## 1. 5分触る
 
-```bash
-cargo build --release
-export PATH=$PWD/target/release:$PATH
-```
+インストールは README の[セットアップ](../README.md#セットアップ)を済ませて
+おくこと（`cargo install --path crates/strictir-cli` の1行）。
 
 ログインの可否を決める表を書く。`.sir` は**1行**で、**末尾に改行を置かない**
 （`echo` ではなく `printf '%s'` を使う）。

@@ -66,6 +66,19 @@ fn a_usage_error_is_distinguishable_from_a_rejection() {
 }
 
 #[test]
+fn asking_for_help_is_not_a_usage_error() {
+    // The README's setup steps run this. A first command that prints to stderr
+    // and exits non-zero reads as "the install is broken", and in a script it
+    // is broken -- `set -e` stops there.
+    for flag in ["--help", "-h"] {
+        let out = run(&[flag]);
+        assert_eq!(code(&out), 0, "{flag} should succeed");
+        assert!(stdout(&out).contains("USAGE:"), "{flag} should use stdout");
+        assert!(String::from_utf8_lossy(&out.stderr).is_empty());
+    }
+}
+
+#[test]
 fn a_trailing_newline_is_rejected_unless_allowed() {
     let path = source_file("newline", "@db U{a:ID!};\n");
     assert_eq!(code(&run(&["check", path.to_str().unwrap()])), 1);

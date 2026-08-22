@@ -120,7 +120,8 @@ impl Parser {
             match token.text.as_str() {
                 "@db" => program.entities.push(self.entity()?),
                 "@fn" => program.functions.push(self.function()?),
-                _ => return self.fail("a declaration (@db or @fn)"),
+                "@must" => program.constraints.push(self.constraint()?),
+                _ => return self.fail("a declaration (@db, @fn or @must)"),
             }
         }
         Ok(program)
@@ -240,6 +241,42 @@ impl Parser {
             returns,
             axes,
             rows,
+            span: Span(start),
+        })
+    }
+
+    fn constraint(&mut self) -> DiagResult<Constraint> {
+        let start = self.advance().offset; // @must
+        let name = self.eat_ident("the name of the table this constrains")?;
+        self.eat_punct("{")?;
+        let mut claims = Vec::new();
+        loop {
+            claims.push(self.claim()?);
+            if !self.accept_punct(",") {
+                break;
+            }
+        }
+        self.eat_punct("}")?;
+        self.accept_punct(";");
+        Ok(Constraint {
+            function: name.text,
+            claims,
+            span: Span(start),
+        })
+    }
+
+    fn claim(&mut self) -> DiagResult<Claim> {
+        let start = self.current().offset;
+        let when = self.expr()?;
+        self.eat_punct("=>")?;
+        // `!` before the outcome forbids it; the expression grammar's own `!`
+        // cannot reach here, because the condition ended at `=>`.
+        let forbidden = self.accept_punct("!");
+        let outcome = self.eat_ident("the outcome this requires or forbids")?;
+        Ok(Claim {
+            when,
+            forbidden,
+            outcome: outcome.text,
             span: Span(start),
         })
     }

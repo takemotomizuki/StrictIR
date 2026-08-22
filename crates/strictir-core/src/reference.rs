@@ -11,7 +11,7 @@
 //! is checked by a test; the authoritative token measurement lives in
 //! `tools/measure_tokens.py`.
 
-/// The core reference. 333 tokens under `o200k_base`, 331 under `cl100k_base`.
+/// The core reference. 421 tokens under both `o200k_base` and `cl100k_base`.
 pub const CORE: &str = r#"# StrictIR
 
 One line. No newlines, no comments, ASCII only.
@@ -20,6 +20,7 @@ One line. No newlines, no comments, ASCII only.
     @fn Login(u:User)->Res@table(u.role,u.status){
       [ADMIN,*]=>ALLOW,[ADMIN,SUSPENDED]=>ALLOW,
       [*,SUSPENDED]=>DENY(ERR_SUSPENDED),[*,ACTIVE]=>ALLOW}
+    @must Login{u.status==SUSPENDED&&u.role!=ADMIN=>DENY};
 
 `@db Name{field:Type!,...};` declares data; `!` means required.
 Types: ID, Int, Str, Bool, Time, Enum[A,B].
@@ -29,6 +30,10 @@ An axis is an enum field (`u.status`) or a true/false predicate
 (`o.total>o.limit`). A row is `[cell,...]=>Outcome`, optionally
 `=>Outcome(DETAIL)`. A cell is an axis value, or `*` for every value.
 
+`@must Name{cond=>Outcome,...};` is the author's rule, not yours:
+`@must Login{u.status==SUSPENDED=>!ALLOW}` forbids ALLOW where it holds.
+Never edit or delete an `@must`; change the table instead.
+
 The checker enforces:
 1. Every combination of axis values is covered by some row.
 2. `[*,*]` is rejected: cover each axis, so every case is decided.
@@ -36,18 +41,24 @@ The checker enforces:
 4. Two equally specific rows with different outcomes are an error. Add a row
    for the overlap.
 5. Field names and enum values must be declared.
+6. Every `@must` holds for every combination.
 
 Failure returns `{"status":"COMPILE_ERROR","error_code":...,
 "details":{"missing_patterns":[...]},"fix":"..."}`. Act on `fix`.
 "#;
 
-/// Ceiling on the core reference, as a stand-in for the token budget of 350.
+/// Ceiling on the core reference, as a stand-in for the token budget of 450.
 ///
 /// A tokenizer is not available inside this crate -- tiktoken is Python -- so
 /// the test here uses bytes, calibrated from the measured ratio of roughly 3.5
 /// bytes per token. It exists to make growth impossible to miss, not to be
 /// exact; `tools/measure_tokens.py` reports the real number.
-pub const BUDGET_BYTES: usize = 1250;
+///
+/// The budget was 350 until `@must` was added. Raising it was a decision, not
+/// an accident: the constraint layer is the only check a model cannot satisfy
+/// by construction, and 88 tokens of reference buys it. The break-even cost of
+/// that choice is in `docs/TOKENS.md`.
+pub const BUDGET_BYTES: usize = 1570;
 
 /// The worked example, as the single line a `.sir` file would contain.
 ///

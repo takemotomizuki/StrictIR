@@ -18,7 +18,15 @@ pub fn render(program: &Program) -> String {
     for function in &program.functions {
         out.push_str(&render_function(function));
     }
+    for constraint in &program.constraints {
+        out.push_str(&render_constraint(constraint));
+    }
     out
+}
+
+fn render_constraint(constraint: &Constraint) -> String {
+    let claims: Vec<String> = constraint.claims.iter().map(Claim::text).collect();
+    format!("@must {}{{{}}};", constraint.function, claims.join(","))
 }
 
 fn render_entity(entity: &Entity) -> String {
@@ -105,6 +113,16 @@ pub fn prettify(program: &Program) -> String {
             .collect();
         out.push_str(&rows.join(",\n"));
         out.push_str("\n}\n\n");
+    }
+    for constraint in &program.constraints {
+        out.push_str(&format!("@must {}{{\n", constraint.function));
+        let claims: Vec<String> = constraint
+            .claims
+            .iter()
+            .map(|claim| format!("  {}", claim.text()))
+            .collect();
+        out.push_str(&claims.join(",\n"));
+        out.push_str("\n};\n\n");
     }
     out.trim_end().to_string()
 }
