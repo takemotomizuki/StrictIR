@@ -73,6 +73,39 @@ Python 比では誤差の範囲である（`docs/TOKENS.md`）。
  "details":{"missing_patterns":["[DELETED]"]},"fix":"Add a row covering each combination in 'missing_patterns'."}
 ```
 
+## 埋め込む
+
+CLI からしか使えないなら、それは言語ではなく CLI である。同じ判定を
+ホスト側の言語から呼べる。
+
+```python
+# examples/embed/python/embed.py — ctypes で C ABI を叩く
+login = Policy(lib, open("examples/login.sir").read())
+login.decide("Login", **{"u.role": "ADMIN", "u.status": "SUSPENDED"})  # => "ALLOW"
+```
+
+```js
+// examples/embed/node/embed.mjs — WASM。npm 依存もネイティブモジュールも無し
+const login = sir.policy(await readFile("examples/login.sir", "utf8"));
+sir.decide(login, "Login", { "u.role": "GUEST", "u.status": "SUSPENDED" });
+// => "DENY(ERR_SUSPENDED)"
+```
+
+**ホストは軸の値ではなくフィールドの値を渡す。** `o.total>o.limit` の比較は
+ランタイムが行う。ホスト側で再実装すれば、そこが仕様と食い違う場所になる。
+
+拒否は同じ §6.1 JSON で返るので、書いた AI にそのまま返せる。
+
+| 成果物 | 大きさ | 用途 |
+|---|---:|---|
+| `target/release/strictir` | 395 KB | 単一バイナリ。libc 以外の依存無し |
+| `libstrictir.so` (`strictir-ffi`) | 417 KB | C ABI。Python・Node・Go・Ruby から |
+| `strictir_wasm.wasm` | 90 KB | ブラウザ・エッジ・Node |
+
+C ABI は `crates/strictir-ffi/include/strictir.h` の5関数だけで、所有権の規約は
+そこに書いてある。境界では unwind を捕まえる（panic がホストへ抜けるのは
+未定義動作であり、呼び出し元を落とす判定エンジンは埋め込めない）。
+
 ## 言語の表面積は予算である
 
 AI は StrictIR を書くために参照文書を文脈へ入れる必要がある。Python には
@@ -91,11 +124,14 @@ python3 tools/measure_tokens.py --check-budget
 ```
 crates/strictir-core/   字句・構文・検査・評価・診断・参照文書。依存ゼロ
 crates/strictir-cli/    単一バイナリ `strictir`
+crates/strictir-ffi/    C ABI（cdylib）と include/strictir.h
+crates/strictir-wasm/   wasm32-unknown-unknown 向け。wasm-bindgen 不使用
 docs/REQUIREMENTS.md    受領した要求（正。実装をこちらに合わせる）
 docs/SPEC.md            文法と検査の仕様
 docs/AI_REFERENCE.md    AI が読む参照文書（`strictir reference` の出力）
 docs/TOKENS.md          実測結果（生成物）
 examples/               受理される例と、診断コード1つずつを踏む例
+examples/embed/         Python（ctypes）と Node（WASM）からの呼び出し
 tools/measure_tokens.py トークン実測。開発道具であり製品ではない
 ```
 

@@ -1,0 +1,13 @@
+[package]
+name = "strictir-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "WebAssembly build of StrictIR, for hosts without native modules"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+strictir-core = { path = "../strictir-core" }

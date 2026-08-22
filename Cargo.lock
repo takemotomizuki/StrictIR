@@ -12,3 +12,17 @@ dependencies = [
 [[package]]
 name = "strictir-core"
 version = "0.1.0"
+
+[[package]]
+name = "strictir-ffi"
+version = "0.1.0"
+dependencies = [
+ "strictir-core",
+]
+
+[[package]]
+name = "strictir-wasm"
+version = "0.1.0"
+dependencies = [
+ "strictir-core",
+]

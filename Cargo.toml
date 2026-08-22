@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/strictir-core", "crates/strictir-cli"]
+members = [
+    "crates/strictir-core",
+    "crates/strictir-cli",
+    "crates/strictir-ffi",
+    "crates/strictir-wasm",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,5 +17,7 @@ license = "MIT"
 opt-level = "z"
 lto = true
 codegen-units = 1
-panic = "abort"
+# Not `panic = "abort"`: the C ABI catches unwinds at the boundary, and a panic
+# crossing into a host process is undefined behaviour. The size that costs is
+# reported by the CI job that builds the binary.
 strip = true
