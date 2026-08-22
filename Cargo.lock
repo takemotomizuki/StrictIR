@@ -3,5 +3,12 @@
 version = 3
 
 [[package]]
+name = "strictir-cli"
+version = "0.1.0"
+dependencies = [
+ "strictir-core",
+]
+
+[[package]]
 name = "strictir-core"
 version = "0.1.0"
