@@ -33,6 +33,13 @@ jobs:
       - name: test
         run: cargo test --workspace
 
+      # A suite written by whoever wrote the implementation is green for two
+      # reasons -- the code is right, or the tests do not look -- and a passing
+      # run cannot tell them apart. This breaks the compiler on purpose and
+      # requires the suite to notice.
+      - name: the tests actually bite
+        run: bash tools/mutants.sh
+
       # The document a model reads is `strictir reference` redirected into a
       # file. If the two drift, the repository teaches a language the binary
       # does not check.
@@ -78,7 +85,7 @@ jobs:
       # break-even point for everyone who uses it. That should be a decision,
       # not an accident.
       - name: the reference document is within budget
-        run: python3 tools/measure_tokens.py --check-budget
+        run: python3 tools/measure_tokens.py --check-budget    # 450 tokens
 
       # Checks what the report assumes: that the programs it prices are the
       # ones the compiler accepts, and that the catch-all it prices is the one

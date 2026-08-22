@@ -113,13 +113,34 @@ login = Policy(lib, open("examples/login.sir").read())
 login.decide("Login", **{"u.role": "ADMIN", "u.status": "SUSPENDED"})   # => "ALLOW"
 ```
 
-C ABI の関数一覧と所有権の規約は [GUIDE §6](docs/GUIDE.md#6-埋め込む) にある。
+C ABI の関数一覧と所有権の規約は [GUIDE §7](docs/GUIDE.md#7-埋め込む) にある。
+
+## 誰が何を書くか
+
+表は AI が書く。**制約は人間が書く。**
+
+```
+@must Login{u.status!=ACTIVE&&u.role!=ADMIN=>DENY};   ← 人間（1行）
+@fn Login(u:User)->Res@table(u.role,u.status){...}    ← AI（何行でも）
+```
+
+これが要る理由は、検査だけでは足りないところがあるからである。列挙型に
+`DELETED` が増えると `MATRIX_INCOMPLETE` が鳴り、AI が行を足す。**その行に
+AI が `ALLOW` と書いても、検査は通る。** 検査器は穴の場所を指すが、
+埋め方については何も言わない——照合する相手が AI の書いた表しか無いため。
+
+`@must` は照合する相手を人間側に作る。「ACTIVE でない利用者を管理者以外に
+許可しない」と1行書いておけば、AI がどう埋めても全組合せについて検証され、
+反すればその組合せを名指しで落ちる。64通りの表でも人間が書くのは1行でよい。
+
+**AI は `@must` を書き換えて通してはならない**（参照文書にもそう書いてある）。
+直すのは表の側である。詳しくは [GUIDE §5](docs/GUIDE.md#5-人間が書く側-must)。
 
 ## AI に書かせる
 
 この言語は AI に書かせる前提で作ってある。手順は4つ。
 
-**1. 参照文書をプロンプトに入れる。** 333トークンで、これだけで書けるように
+**1. 参照文書をプロンプトに入れる。** 421トークンで、これだけで書けるように
 してある（言語仕様全体を読ませる必要はない）。
 
 ```bash
@@ -166,8 +187,9 @@ Python + テストの **0.15 倍**のトークンで済む（実測。`docs/TOKE
 | | |
 |---|---|
 | [`docs/GUIDE.md`](docs/GUIDE.md) | 使い方と、そう作った理由。**人間向け。まずここ** |
+| [`docs/CASES.md`](docs/CASES.md) | 何を通し何を落とすかの全ケース。**要求であり、テストそのもの** |
 | [`docs/SPEC.md`](docs/SPEC.md) | 文法・検査規則・診断コード一覧 |
-| [`docs/AI_REFERENCE.md`](docs/AI_REFERENCE.md) | AI に渡す333トークン（`strictir reference` の出力） |
+| [`docs/AI_REFERENCE.md`](docs/AI_REFERENCE.md) | AI に渡す421トークン（`strictir reference` の出力） |
 | [`docs/TOKENS.md`](docs/TOKENS.md) | トークン実測値。設計判断の根拠（生成物） |
 | [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) | 受領した要求。実装はこれに合わせる |
 
@@ -177,7 +199,8 @@ Python + テストの **0.15 倍**のトークンで済む（実測。`docs/TOKE
 cargo test --workspace
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all -- --check
-python3 tools/measure_tokens.py --check-budget    # 参照文書は350トークン以下
+python3 tools/measure_tokens.py --check-budget    # 参照文書は450トークン以下
+bash tools/mutants.sh                             # テストが本当に噛むか
 ```
 
 構成は `crates/`（core・cli・ffi・wasm）と `docs/`・`examples/`・

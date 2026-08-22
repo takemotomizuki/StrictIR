@@ -1,7 +1,7 @@
 # StrictIR ガイド
 
 使い方と、そう作った理由。上から順に読める。
-言語を*書く*だけなら `docs/AI_REFERENCE.md`（333トークン）で足りる。
+言語を*書く*だけなら `docs/AI_REFERENCE.md`（421トークン）で足りる。
 
 ---
 
@@ -207,7 +207,81 @@ error:112: CATCH_ALL_NOT_ALLOWED: Row [*, *] matches everything. Cover each axis
 
 ---
 
-## 5. 述語軸
+## 5. 人間が書く側（`@must`）
+
+§4 までの検査には、共通する限界が1つある。**照合している相手が、表を書いた
+本人だけ**である。全組合せが決まっていること、行が食い違わないこと、名前が
+宣言されていること——どれも表の内部の性質で、「その判定が望まれたものか」は
+何も言っていない。
+
+表を AI が書くなら、これは実害になる。§1 で見た流れをもう一度たどる。
+
+1. `@db` に `DELETED` が増える
+2. `MATRIX_INCOMPLETE` が鳴る ✓
+3. AI が `[DELETED]=>...` を書き足す
+4. **その行が `ALLOW` でも、検査は通る** ✗
+
+検査器は穴の場所を指したが、埋め方については何も持っていない。
+
+### 書き方
+
+```
+@must Login{u.status!=ACTIVE=>!ALLOW};
+```
+
+「ACTIVE でない利用者に ALLOW を出してはならない」。`=>` の左が条件、
+右が要求する結果で、`!` を付けると禁止になる。検査器はこれを**全組合せに
+ついて**確かめる。
+
+上の 4 で AI が `ALLOW` と書けば、こう落ちる。
+
+```
+$ strictir check policy.sir
+error:167: INVARIANT_VIOLATED: [DELETED] decides ALLOW, but @must Login says it must not be ALLOW.
+  fix: Change the row for the reported combination. Never weaken the @must to fit the table.
+```
+
+**人間が書くのは1行**で、表が64通りに増えても1行のままである。
+一方で表は AI が何行書いてもよい。これが役割分担になる。
+
+| | 書く人 | 量 |
+|---|---|---|
+| `@must` | 人間 | 判定の性質だけ。数行 |
+| `@fn ... @table` | AI | 全組合せを覆う表 |
+| 照合 | 検査器 | 直積の総当たり |
+
+### 決まりごと
+
+- **条件はその表の軸しか読めない。** 軸でないフィールドを読むと
+  `CONSTRAINT_NOT_CHECKABLE` で落ちる。組合せから決まらないものを黙って
+  飛ばすと、守っていない制約ができてしまうため。
+- **結果の詳細は見ない。** `=>DENY` は `DENY(ERR_SUSPENDED)` に一致する。
+  詳細まで一致を求めると、行の詳細を変えるたびに制約も書き直すことになり、
+  それはこの言語が避けている二重記述そのものである。
+- **AI は `@must` を書き換えて通してはならない。** 参照文書にもそう書いてあり、
+  `fix` にも書いてある。直すのは表の側である。
+
+### 空振りする制約はエラーである
+
+`@must` の最悪の失敗は「守っているつもりで何も守っていない」ことなので、
+**条件がどの組合せでも成り立たない制約はエラー**にしてある。
+
+```
+@must Login{u.status==SUSPEND=>!ALLOW};    ← SUSPENDED の綴り誤り
+```
+
+```
+error:127: VACUOUS_CONSTRAINT: @must Login claims u.status==SUSPEND=>!ALLOW, which cannot fail: no combination of the axes satisfies its condition.
+  fix: Check the spelling of the values and the outcome; a guard that cannot fire is not a guard.
+```
+
+綴りを間違えた制約は、**満たされている**のではなく**空振りしている**。
+どの行も出さない結果を禁じた場合（`=>!DENIED` と書いたが行は `DENY`）も同じ
+扱いになる。守っていない見張りは、守っている見張りと見分けが付かない。
+
+---
+
+## 6. 述語軸
 
 軸は列挙型のフィールドだけではない。**true/false に決まる式**も軸にできる。
 
@@ -243,7 +317,7 @@ strictir eval examples/order.sir Ship o.paid=true o.total=500 o.limit=100 o.regi
 
 ---
 
-## 6. 埋め込む
+## 7. 埋め込む
 
 CLI からしか使えないなら、それは言語ではなく CLI である。
 
@@ -275,7 +349,7 @@ C ABI は `crates/strictir-ffi/include/strictir.h` の5関数だけで、所有�
 
 ---
 
-## 7. なぜ安いのか
+## 8. なぜ安いのか
 
 同じ判定を、StrictIR と Python で書いて実トークナイザで測った
 （`o200k_base`。全数値と再現手順は `docs/TOKENS.md`）。
@@ -303,7 +377,7 @@ C ABI は `crates/strictir-ffi/include/strictir.h` の5関数だけで、所有�
 
 ---
 
-## 8. 言語の表面積は予算である
+## 9. 言語の表面積は予算である
 
 AI に StrictIR を書かせるには、参照文書を文脈に入れる必要がある。
 Python にはそれが要らない。**その文書は全利用者が毎回払う固定費**である。

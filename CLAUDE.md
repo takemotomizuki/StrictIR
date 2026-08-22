@@ -8,13 +8,14 @@ StrictIR: a language of sparse decision tables, written once and interpreted
 directly, with a checker that proves every combination of the axes is decided.
 It ships as a single dependency-free Rust binary.
 
-**To write StrictIR itself, read `docs/AI_REFERENCE.md`** — 333 tokens, and it
+**To write StrictIR itself, read `docs/AI_REFERENCE.md`** — 421 tokens, and it
 is the output of `strictir reference`. The documents below are for working *on*
 this repository.
 
 | file | role |
 |---|---|
 | `docs/REQUIREMENTS.md` | The received requirements. **Authoritative.** Do not edit to match the implementation; change the implementation instead. |
+| `docs/CASES.md` | **What the language accepts and refuses — the requirement and the test suite in one file.** Behaviour changes go here |
 | `docs/SPEC.md` | Grammar, resolution, checking, diagnostics |
 | `docs/TOKENS.md` | Measured token costs — generated |
 | `docs/AI_REFERENCE.md` | What a model reads to write StrictIR — generated |
@@ -40,8 +41,10 @@ binary, so a stale copy fails the suite.
 **The reference document is a budget, not an outcome.** A model must have it in
 context to write the language at all, so it is a fixed cost every user pays, and
 every feature added to the language raises the break-even point for all of them.
-The ceiling is 350 tokens; `python3 tools/measure_tokens.py --check-budget`
-enforces it and CI runs it. Adding a feature means spending someone else's
+The ceiling is 450 tokens — raised from 350 when `@must` arrived, deliberately,
+because the constraint layer is the only check a model cannot satisfy by
+construction. `python3 tools/measure_tokens.py --check-budget` enforces it and
+CI runs it. Adding a feature means spending someone else's
 budget — decide it deliberately, with the numbers.
 
 **Diagnostic codes live in one place.** `crates/strictir-core/src/diag.rs` `ALL`
@@ -60,6 +63,7 @@ renderings too. None of them is a second original.
 cargo test --workspace
 cargo clippy --all-targets -- -D warnings
 cargo fmt --all -- --check
+bash tools/mutants.sh                            # whether the tests bite
 python3 tools/measure_tokens.py --self-test      # what the report assumes
 python3 tools/measure_tokens.py --check-budget   # the reference budget
 ```
@@ -68,11 +72,32 @@ There are no toolchain-gated skips, and CI runs every one of the above as a
 required job. A skipped test looks exactly like a passing one, which is how the
 prototype shipped a brace-chain bug in two backends at once.
 
-The property tests (`crates/strictir-core/tests/properties.rs`) check
-most-specific-wins against an independent path: expanding a sparse table into
-one explicit row per combination needs no specificity reasoning at all, so
-agreeing with it is real evidence. Verify a change to them by mutation —
-turning `max_by_key` into `min_by_key` in `eval.rs` must fail a test.
+**Behaviour is specified in `docs/CASES.md`, not here.** A case is a program
+plus the result it demands; `tests/cases.rs` runs each one through the real
+checker. Write new behaviour there — a human can read a case and say whether
+the demand is right, which is the only check that catches a misunderstanding
+rather than a slip.
+
+**Redundancy is worth keeping only when the two copies fail differently.**
+Everything in this repository is written by the same author, so "there is a
+test" does not mean "this is checked". What survives that:
+
+- **A declaration against a computation.** A case states an input and the result
+  it demands; the checker derives one. Either being wrong shows up.
+- **An independent oracle.** `tests/properties.rs` decides sparse tables by
+  most-specific-wins and compares against exhaustive expansion, which needs no
+  specificity reasoning at all.
+- **The author's intent.** `@must` in a `.sir` file; `docs/REQUIREMENTS.md` for
+  this repository. Only these catch "built the wrong thing".
+
+What does not survive: a Rust assertion naming the diagnostic that the code
+beside it pushes. It fails in exactly the cases the code does, so it says
+nothing — that is transcription, not a second opinion. Delete those rather than
+maintain them.
+
+`tools/mutants.sh` is how you find out which kind you wrote: it breaks the
+compiler on purpose and requires the suite to notice. A surviving mutation means
+the behaviour is untested — add the case to `docs/CASES.md`, not a test.
 
 For real token counts where the vocabulary host is blocked:
 
