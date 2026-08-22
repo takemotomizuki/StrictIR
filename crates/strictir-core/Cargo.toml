@@ -1,0 +1,11 @@
+[package]
+name = "strictir-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "StrictIR: a decision-table language for AI-assisted development"
+
+# No dependencies. A language runtime that drags a dependency tree into every
+# host that embeds it is not independent, which is the whole point of this crate.
+[dependencies]
