@@ -33,7 +33,7 @@ def _read(path: str) -> str:
         with open(path, encoding="utf-8") as handle:
             return handle.read()
     except OSError as exc:
-        raise SystemExit(f"ailang: cannot read {path}: {exc.strerror}")
+        raise SystemExit(f"strictir: cannot read {path}: {exc.strerror}")
 
 
 def _compile(args):
@@ -116,7 +116,7 @@ def cmd_diagram(args) -> int:
     try:
         output = render_diagram(result.program, dictionary, args.kind, args.function)
     except ValueError as exc:
-        print(f"ailang: {exc}", file=sys.stderr)
+        print(f"strictir: {exc}", file=sys.stderr)
         return EXIT_USAGE
     if args.fenced:
         print(f"```mermaid\n{output.rstrip()}\n```")
@@ -142,7 +142,7 @@ def cmd_transpile(args) -> int:
     _report(result)
     if not result.ok:
         print(
-            "ailang: refusing to transpile a program that failed validation "
+            "strictir: refusing to transpile a program that failed validation "
             "(REQ-TRP-001)",
             file=sys.stderr,
         )
@@ -180,7 +180,7 @@ def cmd_tokens(args) -> int:
     encodings = tokenlib.available_encodings()
     if not encodings:
         print(
-            "ailang: no BPE tokenizer available, so token counts cannot be "
+            "strictir: no BPE tokenizer available, so token counts cannot be "
             "reported.\n"
             "        Install tiktoken; in a restricted network seed its cache "
             "with\n"
@@ -243,13 +243,13 @@ def cmd_codes(args) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="ailang",
-        description="AILang / StrictIR: verifying compiler, view engine and transpiler.",
+        prog="strictir",
+        description="StrictIR: verifying compiler, view engine and transpiler.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     def with_source(sub, *, dictionary: bool = False):
-        sub.add_argument("file", help="path to an AILang source file")
+        sub.add_argument("file", help="path to an StrictIR source file")
         sub.add_argument(
             "--allow-trailing-newline",
             action="store_true",

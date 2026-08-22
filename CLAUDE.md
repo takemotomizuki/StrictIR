@@ -4,11 +4,11 @@ Guidance for agents working in this repository.
 
 ## What this is
 
-AILang / StrictIR: a single-line intermediate language for AI-to-AI transmission,
+StrictIR: a single-line intermediate language for AI-to-AI transmission,
 plus a verifying compiler, an on-demand view engine and transpilers to Python,
 TypeScript and Rust.
 
-**To write AILang itself, read `docs/AI_REFERENCE.md`** — it is generated,
+**To write StrictIR itself, read `docs/AI_REFERENCE.md`** — it is generated,
 English, and meant to be pasted into a prompt. The documents below are for
 working *on* this repository.
 
@@ -18,13 +18,13 @@ working *on* this repository.
 | `docs/SPEC.md` | Grammar and validation semantics |
 | `docs/ENCODINGS.md` | The two surface encodings |
 | `docs/TOKENS.md` | Measured token costs — generated |
-| `docs/AI_REFERENCE.md` | Reference for models writing AILang — generated |
+| `docs/AI_REFERENCE.md` | Reference for models writing StrictIR — generated |
 
 ## Rules that bite
 
-**`.ail` files must not end with a newline.** REQ-SYN-001 forbids newlines
+**`.sir` files must not end with a newline.** REQ-SYN-001 forbids newlines
 anywhere, and that is a property of the bytes on disk, not just of the lexer.
-Write them with `printf '%s'`, never `echo`. `.gitattributes` sets `*.ail -text`
+Write them with `printf '%s'`, never `echo`. `.gitattributes` sets `*.sir -text`
 so Git will not reintroduce one.
 
 **Generated files are generated.** Do not hand-edit `docs/TOKENS.md` or
@@ -35,7 +35,7 @@ python3 tools/measure_tokens.py -o docs/TOKENS.md
 python3 tools/gen_ai_reference.py -o docs/AI_REFERENCE.md
 ```
 
-**Diagnostic codes live in one place.** `src/ailang/diagnostics.py` `CODES` is
+**Diagnostic codes live in one place.** `src/strictir/diagnostics.py` `CODES` is
 the registry; `docs/SPEC.md` and `docs/AI_REFERENCE.md` derive from it, and tests
 fail if they drift. Adding a code means adding its `fix` text too — the ch.6
 protocol is what a model repairs its own output from.
@@ -48,12 +48,12 @@ differently from the other is a bug, and `tests/test_encodings.py` will say so.
 
 ```bash
 python3 -m pytest                              # everything
-AILANG_REQUIRE_TOOLCHAINS=1 python3 -m pytest  # what CI runs
+STRICTIR_REQUIRE_TOOLCHAINS=1 python3 -m pytest  # what CI runs
 ```
 
 Toolchain-dependent tests (tsc, rustc, node) skip when the tool is absent. That
 is convenient locally and dangerous in CI, because a skipped test looks exactly
-like a passing one — so CI sets `AILANG_REQUIRE_TOOLCHAINS=1`, which turns those
+like a passing one — so CI sets `STRICTIR_REQUIRE_TOOLCHAINS=1`, which turns those
 skips into failures. If you add a test that needs an external tool, gate it with
 `requires_toolchain()` from `tests/conftest.py` rather than a bare `skipif`.
 
@@ -79,5 +79,5 @@ not intuition.
   to recover meaning travels with it, which puts it at +19%.
 - **Two encodings, not three.** They differ only by a keyword table, so the codec
   is stateless and bijective.
-- **Prettified output is deliberately not valid AILang.** It contains newlines.
+- **Prettified output is deliberately not valid StrictIR.** It contains newlines.
   It is a view, never written back to a file.

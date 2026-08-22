@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ailang.compiler import compile_source
+from strictir.compiler import compile_source
 
 
 def codes(source: str) -> set[str]:

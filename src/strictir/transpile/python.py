@@ -1,6 +1,6 @@
 """Python backend.
 
-REQ-TRP-002: `@pre` and `@post` become runtime assertions carrying the AILang
+REQ-TRP-002: `@pre` and `@post` become runtime assertions carrying the StrictIR
 source of the condition, so a failure points back at the contract that was
 violated rather than at an anonymous expression.
 
@@ -23,9 +23,9 @@ from .base import (
 
 SCALARS = {"ID": "str", "Int": "int", "Str": "str", "Bool": "bool", "Time": "float"}
 
-HEADER = '''"""Generated from AILang by `ailang transpile --target python`.
+HEADER = '''"""Generated from StrictIR by `strictir transpile --target python`.
 
-Do not edit. Regenerate from the AILang source instead: this file has no
+Do not edit. Regenerate from the StrictIR source instead: this file has no
 authority of its own, and the compiler has already verified the properties the
 assertions below re-check at runtime.
 """
@@ -312,7 +312,7 @@ def transpile(program: ast.Program, dictionary, module: str = "generated") -> Tr
     cases = [c for fn in program.functions for c in branch_cases(model, fn)]
     if cases:
         test_parts = [
-            '"""Generated from the #T assertions in the AILang source.',
+            '"""Generated from the #T assertions in the StrictIR source.',
             "",
             "REQ-VAL-003 guarantees an assertion for every branch, so these cases",
             "describe the specified behaviour completely. Inputs are synthesised",

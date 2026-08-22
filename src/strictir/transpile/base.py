@@ -407,7 +407,7 @@ class ExprRenderer:
         return _unwrap(self.render(expr))
 
     def source(self, expr: ast.Expr) -> str:
-        """The AILang text of a condition, for contract failure messages."""
+        """The StrictIR text of a condition, for contract failure messages."""
         from ..encode.emitter import render_expr
 
         return render_expr(expr)

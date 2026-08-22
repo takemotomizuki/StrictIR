@@ -44,7 +44,7 @@ class Layout:
         """Lay out a delimited list, flat or one per line.
 
         No trailing separator is emitted in either mode: folding the indentation
-        back out of the pretty form has to yield parseable AILang, which is what
+        back out of the pretty form has to yield parseable StrictIR, which is what
         keeps the debugging view honest about the source it describes.
         """
         if self.is_flat:

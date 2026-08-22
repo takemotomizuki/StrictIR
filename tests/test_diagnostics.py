@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from ailang import diagnostics as diag
+from strictir import diagnostics as diag
 
 
 class TestResponseFormat:

@@ -1,4 +1,4 @@
-# AILang 言語仕様
+# StrictIR 言語仕様
 
 `REQUIREMENTS.md` を実装可能な粒度まで具体化したもの。要求そのものは
 `REQUIREMENTS.md` を正とし、本ファイルはその実現方法を定める。
@@ -166,7 +166,7 @@ primary     = NUMBER | DURATION | STRING | "_" | "(" expr ")"
 
 ## 5. 診断コード一覧
 
-`src/ailang/diagnostics.py` の `CODES` が正であり、本表との一致は
+`src/strictir/diagnostics.py` の `CODES` が正であり、本表との一致は
 `tests/test_diagnostics.py` が検証する。
 
 | コード | 種別 | 要求 |

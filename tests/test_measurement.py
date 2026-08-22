@@ -13,8 +13,8 @@ import os
 
 import pytest
 
-from ailang.encode import SIGIL_TO_KEYWORD, render_compact, render_strict
-from ailang.parser import parse
+from strictir.encode import SIGIL_TO_KEYWORD, render_compact, render_strict
+from strictir.parser import parse
 
 
 @pytest.fixture(scope="module")
@@ -26,9 +26,9 @@ def harness(repo_root):
     return module
 
 
-class TestVariantsAreRealAILang:
+class TestVariantsAreRealStrictIR:
     @pytest.mark.parametrize("name", ["CH8", "LOWER", "SIGIL"])
-    def test_ascii_variants_are_valid_ailang(self, harness, name):
+    def test_ascii_variants_are_valid_strictir(self, harness, name):
         """A variant the compiler would reject is not a measurement of anything."""
         assert parse(getattr(harness, name)) is not None
 
@@ -39,7 +39,7 @@ class TestVariantsAreRealAILang:
         Their rejection is itself part of the finding: the wider character set
         costs more tokens *and* is outside REQ-SYN-004.
         """
-        from ailang.diagnostics import CompileError
+        from strictir.diagnostics import CompileError
 
         with pytest.raises(CompileError) as excinfo:
             parse(getattr(harness, name))
@@ -50,7 +50,7 @@ class TestVariantsAreRealAILang:
         assert parse(harness.SIGIL) == parse(harness.LOWER)
 
     def test_the_sigil_variant_matches_what_the_encoder_emits(self, harness):
-        """The measured spelling has to be the one `ailang build` produces."""
+        """The measured spelling has to be the one `strictir build` produces."""
         assert render_compact(parse(harness.LOWER)) == harness.SIGIL
 
     def test_the_lowercase_variant_is_the_sample_lowercased(self, harness):
@@ -64,7 +64,7 @@ class TestScalingVariants:
     def test_the_generated_programs_parse(self, harness):
         sigil, intern_all, intern_rep = harness.build_scaled(3)
         assert parse(sigil) is not None
-        # The interned forms carry a symbol-table segment that is not AILang, so
+        # The interned forms carry a symbol-table segment that is not StrictIR, so
         # only the program part is checked.
         for text in (intern_all, intern_rep):
             assert parse(text.split(";", 1)[1] if text.startswith("^a:") else text)

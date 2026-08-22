@@ -1,6 +1,6 @@
-# AILang sources are strict single-line streams (REQ-SYN-001).
+# StrictIR sources are strict single-line streams (REQ-SYN-001).
 # Disable all end-of-line normalization so Git never injects CRLF/LF into them.
-*.ail -text -diff=auto
+*.sir -text -diff=auto
 
 # Everything else uses normal text handling.
 *.py text eol=lf

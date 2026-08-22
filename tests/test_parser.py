@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from ailang import ast
-from ailang.diagnostics import CompileError
-from ailang.parser import parse
+from strictir import ast
+from strictir.diagnostics import CompileError
+from strictir.parser import parse
 
 
 class TestChapter8Sample:

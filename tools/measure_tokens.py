@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure AILang surface-encoding candidates against real BPE tokenizers.
+"""Measure StrictIR surface-encoding candidates against real BPE tokenizers.
 
 This is Phase 0 of the project: it produces the evidence that the encoding and
 naming decisions are made from, rather than making those decisions from
@@ -22,7 +22,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from ailang import tokens as tk  # noqa: E402
+from strictir import tokens as tk  # noqa: E402
 
 # --------------------------------------------------------------------------
 # The same program, expressed six ways. Semantics are identical in all of them;
@@ -249,7 +249,7 @@ def build_report() -> str:
     out.append("")
     out.append(
         "本ファイルは `python3 tools/measure_tokens.py -o docs/TOKENS.md` が生成する。"
-        "AILang の表記設計はこの数値を根拠に決定しており、推測では決めていない。"
+        "StrictIR の表記設計はこの数値を根拠に決定しており、推測では決めていない。"
     )
     out.append("")
 
@@ -417,7 +417,7 @@ def _conclusions(encoding: str) -> list[str]:
     )
     out.append(
         "- 小文字化は言語仕様として強制しない（8章サンプルを無改変で通すため）。"
-        "代わりに `ailang tokens` が削減余地を数値で提示する。"
+        "代わりに `strictir tokens` が削減余地を数値で提示する。"
     )
     return out
 

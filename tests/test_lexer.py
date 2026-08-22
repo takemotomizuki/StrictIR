@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from ailang.diagnostics import CompileError
-from ailang.lexer import TokenKind, tokenize
+from strictir.diagnostics import CompileError
+from strictir.lexer import TokenKind, tokenize
 
 
 def code_of(excinfo) -> str:

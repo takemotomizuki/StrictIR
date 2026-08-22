@@ -1,6 +1,6 @@
 """TypeScript backend.
 
-REQ-TRP-002: contracts become runtime guards that carry the AILang source of
+REQ-TRP-002: contracts become runtime guards that carry the StrictIR source of
 the condition. REQ-TRP-003: JSDoc is drawn from the dictionary.
 """
 
@@ -20,9 +20,9 @@ from .base import (
 SCALARS = {"ID": "string", "Int": "number", "Str": "string", "Bool": "boolean",
            "Time": "number"}
 
-HEADER = """// Generated from AILang by `ailang transpile --target typescript`.
+HEADER = """// Generated from StrictIR by `strictir transpile --target typescript`.
 //
-// Do not edit. Regenerate from the AILang source instead: this file has no
+// Do not edit. Regenerate from the StrictIR source instead: this file has no
 // authority of its own, and the compiler has already verified the properties
 // the guards below re-check at runtime.
 
@@ -261,7 +261,7 @@ def transpile(program: ast.Program, dictionary, module: str = "generated") -> Tr
             | {_camel(fn.name) for fn in program.functions}
         )
         lines = [
-            "// Generated from the #T assertions in the AILang source.",
+            "// Generated from the #T assertions in the StrictIR source.",
             "//",
             "// REQ-VAL-003 guarantees an assertion for every branch, so these cases",
             "// describe the specified behaviour completely. Inputs are synthesised",

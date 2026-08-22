@@ -1,9 +1,9 @@
 """Rust backend.
 
-REQ-TRP-002: contracts become `assert!` calls carrying the AILang source of the
+REQ-TRP-002: contracts become `assert!` calls carrying the StrictIR source of the
 condition. REQ-TRP-003: `///` doc comments are drawn from the dictionary.
 
-Enum variants keep their AILang spelling so that generated code and
+Enum variants keep their StrictIR spelling so that generated code and
 specification read alike; the module opts out of the naming lint rather than
 renaming and losing that correspondence.
 """
@@ -23,9 +23,9 @@ from .base import (
 
 SCALARS = {"ID": "String", "Int": "i64", "Str": "String", "Bool": "bool", "Time": "i64"}
 
-HEADER = """// Generated from AILang by `ailang transpile --target rust`.
+HEADER = """// Generated from StrictIR by `strictir transpile --target rust`.
 //
-// Do not edit. Regenerate from the AILang source instead: this file has no
+// Do not edit. Regenerate from the StrictIR source instead: this file has no
 // authority of its own, and the compiler has already verified the properties
 // the assertions below re-check at runtime.
 
@@ -279,7 +279,7 @@ def transpile(program: ast.Program, dictionary, module: str = "generated") -> Tr
         # go in the same file rather than a separate one.
         test_lines = [
             "",
-            "/// Generated from the #T assertions in the AILang source.",
+            "/// Generated from the #T assertions in the StrictIR source.",
             "///",
             "/// REQ-VAL-003 guarantees an assertion for every branch, so these",
             "/// cases describe the specified behaviour completely.",

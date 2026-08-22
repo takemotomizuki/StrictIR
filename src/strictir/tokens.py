@@ -1,4 +1,4 @@
-"""Token measurement for AILang surface encodings.
+"""Token measurement for StrictIR surface encodings.
 
 The whole point of separating the surface encoding from the AST is that we can
 *measure* which encoding is actually cheaper instead of arguing about it. This

@@ -2,7 +2,7 @@
 
 This is a *view*, never a file format. The requirement is explicit that the
 prettified form is shown on screen and not written back, so nothing in the
-toolchain reads it: `ailang fmt` prints it to stdout and stops there.
+toolchain reads it: `strictir fmt` prints it to stdout and stops there.
 """
 
 from __future__ import annotations

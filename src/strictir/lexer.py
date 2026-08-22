@@ -1,4 +1,4 @@
-"""Tokenizer for AILang, enforcing the physical syntax constraints (ch.2.1).
+"""Tokenizer for StrictIR, enforcing the physical syntax constraints (ch.2.1).
 
 Three of the language's hardest rules live here rather than in the parser,
 because they are properties of the byte stream rather than of the grammar:
@@ -48,7 +48,7 @@ PUNCTUATION = (
     ".", "+", "-", "*", "@",
 )
 
-# Sequences that would open a comment in the languages AILang borrows from.
+# Sequences that would open a comment in the languages StrictIR borrows from.
 # REQ-SYN-002 defines no comment syntax, so encountering one is an error rather
 # than something to skip -- silently discarding text would hide meaning that the
 # author believed was recorded.
@@ -89,7 +89,7 @@ def check_physical_constraints(source: str, *, allow_trailing_newline: bool = Fa
         diag.raise_error(
             "NEWLINE_NOT_ALLOWED",
             f"Newline ({found}) at column {index + 1}. "
-            "AILang source is a single-line stream with no line breaks.",
+            "StrictIR source is a single-line stream with no line breaks.",
             offset=index,
             found=found,
         )
@@ -97,7 +97,7 @@ def check_physical_constraints(source: str, *, allow_trailing_newline: bool = Fa
 
 
 def tokenize(source: str, *, allow_trailing_newline: bool = False) -> list[Token]:
-    """Turn AILang source into tokens, or raise CompileError."""
+    """Turn StrictIR source into tokens, or raise CompileError."""
     text = check_physical_constraints(
         source, allow_trailing_newline=allow_trailing_newline
     )
@@ -128,7 +128,7 @@ def tokenize(source: str, *, allow_trailing_newline: bool = False) -> list[Token
             diag.raise_error(
                 "COMMENT_NOT_ALLOWED",
                 f"Comment opener {opener!r} at column {i + 1}. "
-                "AILang defines no comment syntax; explanatory text belongs in "
+                "StrictIR defines no comment syntax; explanatory text belongs in "
                 "the dictionary layer.",
                 offset=i,
                 opener=opener,
@@ -155,7 +155,7 @@ def tokenize(source: str, *, allow_trailing_newline: bool = False) -> list[Token
             diag.raise_error(
                 "COMMENT_NOT_ALLOWED",
                 f"'#' at column {i + 1} is only valid as the '#T' test assertion "
-                "marker; AILang defines no comment syntax.",
+                "marker; StrictIR defines no comment syntax.",
                 offset=i,
                 opener="#",
             )
@@ -225,7 +225,7 @@ def tokenize(source: str, *, allow_trailing_newline: bool = False) -> list[Token
 
         diag.raise_error(
             "INVALID_CHARACTER",
-            f"Character {ch!r} at column {i + 1} is not part of the AILang alphabet.",
+            f"Character {ch!r} at column {i + 1} is not part of the StrictIR alphabet.",
             offset=i,
             character=ch,
         )

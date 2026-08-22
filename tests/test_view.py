@@ -6,9 +6,9 @@ import os
 
 import pytest
 
-from ailang.parser import parse
-from ailang.view import load_dictionary, render_diagram, render_spec
-from ailang.view.dictionary import Dictionary
+from strictir.parser import parse
+from strictir.view import load_dictionary, render_diagram, render_spec
+from strictir.view.dictionary import Dictionary
 
 WITH_STATE = "@state Session{ACTIVE->EXPIRED@on(TIMEOUT),ACTIVE->CLOSED@on(LOGOUT)}@ttl(30m);"
 

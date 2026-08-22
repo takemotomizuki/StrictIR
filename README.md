@@ -1,4 +1,4 @@
-# AILang / StrictIR
+# StrictIR
 
 AI 専用中間言語と、その検証コンパイラ・動的ビジュアライザ・トランスパイラ。
 
@@ -18,18 +18,18 @@ AI 専用中間言語と、その検証コンパイラ・動的ビジュアラ�
 ```bash
 pip install -e .
 
-ailang check     examples/auth.ail                 # 検証のみ（終了コードで判定）
-ailang build     examples/auth.ail --json          # 自己修正用 JSON レスポンス
-ailang build     examples/auth.ail --emit compact  # 伝送用の圧縮表記
-ailang view      examples/auth.ail                 # 日本語の要件定義書を動的生成
-ailang diagram   examples/full.ail --kind state    # Mermaid 状態遷移図
-ailang fmt       examples/auth.ail                 # 整形表示（書き戻さない）
-ailang transpile examples/auth.ail --target rust -o out/
-ailang tokens    examples/auth.ail                 # 表記ごとのトークン数を実測
-ailang codes                                       # 診断コード一覧
+strictir check     examples/auth.sir                 # 検証のみ（終了コードで判定）
+strictir build     examples/auth.sir --json          # 自己修正用 JSON レスポンス
+strictir build     examples/auth.sir --emit compact  # 伝送用の圧縮表記
+strictir view      examples/auth.sir                 # 日本語の要件定義書を動的生成
+strictir diagram   examples/full.sir --kind state    # Mermaid 状態遷移図
+strictir fmt       examples/auth.sir                 # 整形表示（書き戻さない）
+strictir transpile examples/auth.sir --target rust -o out/
+strictir tokens    examples/auth.sir                 # 表記ごとのトークン数を実測
+strictir codes                                       # 診断コード一覧
 ```
 
-依存は標準ライブラリのみ。`ailang tokens` の実トークン数のみ `tiktoken` を
+依存は標準ライブラリのみ。`strictir tokens` の実トークン数のみ `tiktoken` を
 任意依存として使う（無い場合は数値を出さず、その旨を告げる）。
 
 終了コードは 0 = 合格、1 = 検証で棄却、2 = 使い方の誤り。
@@ -64,7 +64,7 @@ ailang codes                                       # 診断コード一覧
 }
 ```
 
-自動注入された既定値は `ailang build --emit strict` の出力に必ず現れる。
+自動注入された既定値は `strictir build --emit strict` の出力に必ず現れる。
 どこにも現れない既定値は、バグと区別できないため。
 
 ## 設計上の判断は実測に基づく
@@ -91,7 +91,7 @@ ailang codes                                       # 診断コード一覧
 ## 構成
 
 ```
-src/ailang/
+src/strictir/
   lexer.py parser.py ast.py     字句・構文・構文木
   logic.py                      含意判定（REQ-VAL-004/005 の共通基盤）
   validator.py autofix.py       検証ゲートと自動補完
@@ -120,7 +120,7 @@ TypeScript と Rust のテストは、生成コードを実際に `tsc --strict`
 過不足や列挙参照の誤りは通ってしまうため。ツールチェーンが無い環境では
 自動的にスキップする。
 
-`ailang tokens` に実数値を出させたい場合、ネットワークが遮断された環境では
+`strictir tokens` に実数値を出させたい場合、ネットワークが遮断された環境では
 tiktoken の語彙をキャッシュに用意する：
 
 ```bash
@@ -128,5 +128,5 @@ python3 tools/measure_tokens.py --seed-cache .tiktoken_cache
 export TIKTOKEN_CACHE_DIR=$PWD/.tiktoken_cache
 ```
 
-`.ail` ファイルは末尾改行なしで保存する必要がある（REQ-SYN-001）。
-`.gitattributes` が `*.ail -text` を指定して Git の改行変換を封じている。
+`.sir` ファイルは末尾改行なしで保存する必要がある（REQ-SYN-001）。
+`.gitattributes` が `*.sir -text` を指定して Git の改行変換を封じている。

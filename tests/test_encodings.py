@@ -11,8 +11,8 @@ import re
 
 import pytest
 
-from ailang.diagnostics import CompileError
-from ailang.encode import (
+from strictir.diagnostics import CompileError
+from strictir.encode import (
     COMPACT,
     SIGIL_TO_KEYWORD,
     STRICT,
@@ -20,7 +20,7 @@ from ailang.encode import (
     render_pretty,
     render_strict,
 )
-from ailang.parser import parse
+from strictir.parser import parse
 
 # Programs chosen to reach every emitter branch: enums, implications, payloads,
 # nested control flow, every @fn modifier, state machines, precedence.
@@ -86,7 +86,7 @@ class TestRoundTrip:
     def test_pretty_folds_back_to_the_same_tree(self, source):
         """Prettified output is a view, not a file format.
 
-        It contains newlines, so it is deliberately *not* valid AILang -- feeding
+        It contains newlines, so it is deliberately *not* valid StrictIR -- feeding
         it back in must fail REQ-SYN-001. What has to hold is that folding the
         indentation out recovers the very same program, which is what makes the
         debugging view an honest picture of the source.
@@ -95,7 +95,7 @@ class TestRoundTrip:
         pretty = render_pretty(tree)
         assert parse(fold(pretty)) == tree
 
-    def test_pretty_output_is_not_itself_valid_ailang(self, source):
+    def test_pretty_output_is_not_itself_valid_strictir(self, source):
         pretty = render_pretty(parse(source))
         if "\n" not in pretty:
             pytest.skip("single declaration renders without a line break")
@@ -134,7 +134,7 @@ class TestSigilTable:
             assert len(sigil) == 1
 
     def test_sigils_do_not_collide_with_operators(self):
-        from ailang.lexer import COMMENT_OPENERS, PUNCTUATION
+        from strictir.lexer import COMMENT_OPENERS, PUNCTUATION
 
         reserved = set("".join(PUNCTUATION)) | set("".join(COMMENT_OPENERS)) | {"_", "'"}
         assert not (set(SIGIL_TO_KEYWORD) & reserved)

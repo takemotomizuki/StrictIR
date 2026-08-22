@@ -23,7 +23,7 @@ DEFAULT_DICT_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "di
 
 @dataclass
 class Dictionary:
-    """Maps AILang identifiers to display names in one language."""
+    """Maps StrictIR identifiers to display names in one language."""
 
     lang: str = "en"
     label: str = "English"

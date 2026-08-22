@@ -16,10 +16,10 @@ import sys
 
 import pytest
 
-from ailang.compiler import compile_source
-from ailang.transpile import NotVerified, transpile
-from ailang.transpile.base import build_model, branch_cases
-from ailang.view import load_dictionary
+from strictir.compiler import compile_source
+from strictir.transpile import NotVerified, transpile
+from strictir.transpile.base import build_model, branch_cases
+from strictir.view import load_dictionary
 
 
 @pytest.fixture

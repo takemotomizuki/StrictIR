@@ -5,7 +5,7 @@ generating model. Both work the same way: warn, then inject a default into the
 AST so that everything downstream -- validation, views, transpilation and the
 canonical source output -- sees the completed program rather than the original.
 
-The injected values are visible in `ailang build --emit strict`, which matters:
+The injected values are visible in `strictir build --emit strict`, which matters:
 a silent default that never appears in any output is indistinguishable from a
 bug, so the repaired source is always recoverable.
 """

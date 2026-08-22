@@ -1,4 +1,4 @@
-"""Surface encodings of the AILang AST.
+"""Surface encodings of the StrictIR AST.
 
 Two encodings, differing only by a fixed keyword table:
 

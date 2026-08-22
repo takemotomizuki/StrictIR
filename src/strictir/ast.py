@@ -1,4 +1,4 @@
-"""AST for AILang.
+"""AST for StrictIR.
 
 The AST is the single source of truth: every surface encoding is a codec over
 these nodes, and every validation rule is a property of these nodes. That is
@@ -427,7 +427,7 @@ def calls_in(block: Block) -> Iterator[tuple[Call, Stmt]]:
 
 
 def to_dict(node: object) -> object:
-    """Serialise a node for `ailang build --emit ast`.
+    """Serialise a node for `strictir build --emit ast`.
 
     Offsets are dropped: they describe one particular spelling of the program,
     and the tree is what two encodings of it have in common. Leaving them in

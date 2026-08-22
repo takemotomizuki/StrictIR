@@ -1,4 +1,4 @@
-"""Recursive-descent parser for AILang.
+"""Recursive-descent parser for StrictIR.
 
 The grammar is specified in `docs/SPEC.md`. Two decisions worth knowing about:
 
@@ -529,6 +529,6 @@ class Parser:
 
 
 def parse(source: str, *, allow_trailing_newline: bool = False) -> ast.Program:
-    """Parse AILang source into a Program, raising CompileError on failure."""
+    """Parse StrictIR source into a Program, raising CompileError on failure."""
     tokens = tokenize(source, allow_trailing_newline=allow_trailing_newline)
     return Parser(tokens).parse_program()

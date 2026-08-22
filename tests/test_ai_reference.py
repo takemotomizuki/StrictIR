@@ -14,9 +14,9 @@ import re
 
 import pytest
 
-from ailang import diagnostics as diag
-from ailang.compiler import compile_source
-from ailang.encode.dialect import SIGIL_TO_KEYWORD
+from strictir import diagnostics as diag
+from strictir.compiler import compile_source
+from strictir.encode.dialect import SIGIL_TO_KEYWORD
 
 
 @pytest.fixture(scope="session")
