@@ -501,24 +501,42 @@ def section_scaling(out: list[str], encoding: str) -> None:
     )
     out.append("")
     out.append(
-        "| 軸 | 組合せ | 網羅列挙 | **疎な表（実装）** | 参考:総取り | Python+テスト | 実装/Python |"
+        "| 軸 | 組合せ | 網羅列挙 | **疎な表（実装）** | 総取り（棄却される） | Python+テスト | 実装/Python |"
     )
     out.append("|---|---:|---:|---:|---:|---:|---:|")
-    for n, combos, exhaustive, wildcard, catch_all, python in scaling_rows(encoding):
+    rows = scaling_rows(encoding)
+    for n, combos, exhaustive, wildcard, catch_all, python in rows:
         ratio = _ratio(wildcard, python) if wildcard and python else "n/a"
         out.append(
             f"| {n}×{n} | {combos} | {_cell(exhaustive)} | **{_cell(wildcard)}** | "
             f"{_cell(catch_all)} | {_cell(python)} | **{ratio}** |"
         )
     out.append("")
+
+    _, _, _, wildcard8, catch_all8, python8 = rows[-1]
     out.append(
-        "「参考:総取り」は `[*,*]` を1行置いた場合で、**検査器はこれを棄却する**"
-        "（`CATCH_ALL_NOT_ALLOWED`）。既定値を1つ置くと「SUSPENDED を考えたか」を"
-        "誰も問われなくなるため禁じている。その安全規則の価格がこの列との差であり、"
-        "8×8 でも Python 比では既に一桁小さい。**安全とトークンのトレードオフは"
-        "ほぼ消えている。**"
+        "**「総取り」の列は、実際には書けない表の値段である。** `[*,*]`（全セルが"
+        "ワイルドカードの行、他言語の `else` にあたる）を1行置けば表は短くなるが、"
+        "検査器はそれを棄却する（`CATCH_ALL_NOT_ALLOWED`）。"
     )
     out.append("")
+    out.append(
+        "禁じている理由は「既定値は行儀が悪い」ではなく、**列挙型に値が増えた"
+        "ときの挙動**である。総取りが無ければ、`@db` に値を1つ足した瞬間に"
+        "`MATRIX_INCOMPLETE` で落ち、その値の扱いを決めるまで通らない。"
+        "総取りが1行あると、どの組合せも覆われているので、その検査は永久に"
+        "鳴らない。前提と代わりの書き方は `docs/GUIDE.md` §4 にある。"
+    )
+    out.append("")
+    if None not in (wildcard8, catch_all8, python8):
+        out.append(
+            f"この列との差がその規則の値段である。8×8 で "
+            f"{catch_all8} 対 {wildcard8} トークン（差 {wildcard8 - catch_all8}）、"
+            f"Python+テスト比では {_ratio(catch_all8, python8)} 対 "
+            f"{_ratio(wildcard8, python8)}。**どちらも一桁小さい。**"
+            "安全とトークンのトレードオフは、この規模ではほぼ消えている。"
+        )
+        out.append("")
 
 
 def section_breakeven(out: list[str], encoding: str, reference: str) -> None:
@@ -677,7 +695,9 @@ def section_conclusions(out: list[str], encodings: list[str]) -> None:
         f"- **非ASCII演算子も採用しない。** 文字は減るがトークンは増える（{spread(NON_ASCII_OPS)}）。"
     )
     out.append(
-        "- **総取り `[*,*]` は禁止。** 上の表のとおり、その価格は Python 比では誤差である。"
+        "- **総取り `[*,*]` は禁止。** 既定値を1行置くと、列挙型に値が増えても"
+        "`MATRIX_INCOMPLETE` が鳴らなくなる。上の表のとおり、そのために払う"
+        "トークンは Python 比では誤差の範囲である。"
     )
     out.append("")
 

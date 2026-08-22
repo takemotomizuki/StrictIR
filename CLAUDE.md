@@ -91,8 +91,12 @@ intuition.
   cost of plain Python plus tests. The table is the decision.
 - **Sparse rows with wildcards, no catch-all.** Cost tracks the sum of the axes
   rather than their product: 0.15x of Python plus tests at 8×8. A blanket
-  `[*,*]` would be slightly cheaper still and is rejected, because a default
-  means nobody is ever asked whether SUSPENDED was considered.
+  `[*,*]` would be cheaper still (0.10x) and is rejected, because it silences
+  `MATRIX_INCOMPLETE` permanently: with a default row, adding a value to an
+  enum can never leave a combination uncovered, so the one check this language
+  exists for stops firing exactly when it is needed. The premise that argument
+  rests on is written down in `docs/SPEC.md` §5.1 and `docs/GUIDE.md` §4 — if
+  you reopen this, argue with those four points, not with the token counts.
 - **Most-specific-wins, order-independent.** First-match makes the same table
   mean two things when sorted. Collisions become `AMBIGUOUS_TABLE_ROW`.
 - **Identifiers stay ASCII.** Japanese identifiers cost +20% to +59% depending
