@@ -96,6 +96,15 @@ codes! {
     WARN_DEAD_ROW => "WARN_DEAD_ROW", Severity::Warning, "REQ-VAL-002",
         "Row is fully shadowed by more specific rows and can never apply.",
         "Delete the row, or make it more specific than the rows covering it.";
+    TABLE_ARITY_MISMATCH => "TABLE_ARITY_MISMATCH", Severity::Error, "REQ-VAL-002",
+        "Row has a different number of cells than the table has axes.",
+        "Give every row one cell per axis, using '*' where the axis does not matter.";
+    TABLE_TOO_LARGE => "TABLE_TOO_LARGE", Severity::Error, "REQ-VAL-002",
+        "The axis domains multiply out to more combinations than can be checked.",
+        "Split the decision into several tables with fewer or narrower axes.";
+    AXIS_NOT_FINITE => "AXIS_NOT_FINITE", Severity::Error, "REQ-VAL-002",
+        "Axis has no finite set of values, so coverage cannot be checked.",
+        "Use an enum field, or a predicate such as 'o.total>o.limit' which is true or false.";
 }
 
 /// Result of a stage that stops at the first problem.

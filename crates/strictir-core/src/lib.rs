@@ -11,7 +11,13 @@
 //! user pays, because a model must read a reference document to write it, so
 //! the core is kept small enough to teach in a few hundred tokens.
 
+pub mod ast;
+pub mod check;
 pub mod diag;
 pub mod lexer;
+pub mod parser;
 
+pub use ast::Program;
+pub use check::check;
 pub use diag::{Diagnostic, Severity};
+pub use parser::parse;
