@@ -1,0 +1,92 @@
+# Every job here is required. There is nothing that can skip.
+#
+# The prototype had toolchain-gated tests, and a skipped test looks exactly like
+# a passing one -- which is how it shipped the same brace-chain bug in two
+# backends at once. The jobs below either run or the build is red.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  rust:
+    name: build, lint and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+
+      - name: format
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: test
+        run: cargo test --workspace
+
+      # The document a model reads is `strictir reference` redirected into a
+      # file. If the two drift, the repository teaches a language the binary
+      # does not check.
+      - name: the reference document is what the binary says
+        run: |
+          cargo run -q -p strictir-cli -- reference > /tmp/reference.md
+          diff -u docs/AI_REFERENCE.md /tmp/reference.md
+
+      # Size is not vanity here: the language's surface area is a fixed cost
+      # every user pays, and so is the artifact a host embeds.
+      - name: sizes
+        run: |
+          cargo build --release -p strictir-cli -p strictir-ffi
+          cargo build --release -p strictir-wasm --target wasm32-unknown-unknown
+          ls -l target/release/strictir \
+                target/release/libstrictir.so \
+                target/wasm32-unknown-unknown/release/strictir_wasm.wasm
+
+      - name: the binary needs nothing but libc
+        run: |
+          env -i "$PWD/target/release/strictir" check "$PWD/examples/login.sir"
+          env -i "$PWD/target/release/strictir" eval "$PWD/examples/order.sir" \
+            Ship o.paid=true o.total=500 o.limit=100 o.region=US
+
+      - name: a host can embed it
+        run: |
+          python3 examples/embed/python/embed.py
+          node examples/embed/node/embed.mjs
+
+  tokens:
+    name: token budget and measurement
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install tiktoken
+
+      # Adding a feature to the language widens this document and raises the
+      # break-even point for everyone who uses it. That should be a decision,
+      # not an accident.
+      - name: the reference document is within budget
+        run: python3 tools/measure_tokens.py --check-budget
+
+      # Checks what the report assumes: that the programs it prices are the
+      # ones the compiler accepts, and that the catch-all it prices is the one
+      # the compiler rejects.
+      - name: the measurements measure what they claim
+        run: python3 tools/measure_tokens.py --self-test
+
+      - name: docs/TOKENS.md is up to date
+        run: |
+          python3 tools/measure_tokens.py -o /tmp/TOKENS.md
+          diff -u docs/TOKENS.md /tmp/TOKENS.md
