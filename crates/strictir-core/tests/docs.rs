@@ -92,6 +92,7 @@ fn the_documentation_describes_the_language_that_ships() {
     let gone = ["@matrix", "@invariant", "#T", "transpile", "pip install"];
     for relative in [
         "docs/SPEC.md",
+        "docs/GUIDE.md",
         "docs/AI_REFERENCE.md",
         "README.md",
         "CLAUDE.md",

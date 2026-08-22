@@ -178,6 +178,61 @@ fn the_reference_matches_the_generated_document() {
 }
 
 #[test]
+fn the_guide_shows_what_the_tool_prints() {
+    // docs/GUIDE.md teaches by pasting real output, which is the one way that
+    // kind of document rots: the tool changes a column or a message, and the
+    // guide keeps teaching last month's behaviour to someone who trusts it.
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("workspace root");
+    let guide = std::fs::read_to_string(repo.join("docs/GUIDE.md")).expect("docs/GUIDE.md exists");
+
+    let example = |name: &str| {
+        repo.join("examples")
+            .join(name)
+            .to_str()
+            .unwrap()
+            .to_string()
+    };
+
+    // The expanded table, pasted whole.
+    let expanded = run(&["expand", &example("login.sir")]);
+    assert_eq!(code(&expanded), 0);
+    let table = stdout(&expanded);
+    assert!(
+        guide.contains(table.trim_end()),
+        "docs/GUIDE.md no longer shows what `expand examples/login.sir` prints:\n{table}"
+    );
+
+    // The diagnostics the guide's argument is built on. Each is what the reader
+    // is told to expect, so each has to be what the checker actually says.
+    for (file, code_name) in [
+        ("err_matrix_incomplete.sir", "MATRIX_INCOMPLETE"),
+        ("err_catch_all.sir", "CATCH_ALL_NOT_ALLOWED"),
+        ("err_ambiguous.sir", "AMBIGUOUS_TABLE_ROW"),
+    ] {
+        let out = run(&["check", &example(file)]);
+        assert_eq!(code(&out), 1);
+        // The message line, without the file-position prefix the guide omits.
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        let line = stderr
+            .lines()
+            .find(|l| l.contains(code_name))
+            .unwrap_or_else(|| panic!("{file} no longer reports {code_name}: {stderr}"));
+        let message = line
+            .split_once(&format!("{code_name}: "))
+            .expect("a message follows the code")
+            .1;
+        assert!(
+            guide.contains(message),
+            "docs/GUIDE.md quotes a {code_name} message the checker no longer prints.\n\
+             now: {message}"
+        );
+    }
+}
+
+#[test]
 fn every_example_says_what_it_is_meant_to_say() {
     // An example that stopped compiling teaches the wrong language to whoever
     // reads it next, and nothing else in the suite looks at these files.
