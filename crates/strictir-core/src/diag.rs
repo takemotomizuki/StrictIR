@@ -105,6 +105,15 @@ codes! {
     AXIS_NOT_FINITE => "AXIS_NOT_FINITE", Severity::Error, "REQ-VAL-002",
         "Axis has no finite set of values, so coverage cannot be checked.",
         "Use an enum field, or a predicate such as 'o.total>o.limit' which is true or false.";
+
+    // Evaluation. These reach a host embedding the runtime, where the remedy is
+    // to change the call rather than the program, so they carry their own fix.
+    UNKNOWN_FUNCTION => "UNKNOWN_FUNCTION", Severity::Error, "REQ-VAL-002",
+        "No table with this name is declared in the program.",
+        "Call one of the names the program declares with @fn.";
+    MISSING_BINDING => "MISSING_BINDING", Severity::Error, "REQ-VAL-002",
+        "Evaluation needs a value the caller did not supply.",
+        "Pass a value for every field the axes read, including inside predicates.";
 }
 
 /// Result of a stage that stops at the first problem.

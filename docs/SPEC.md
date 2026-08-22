@@ -1,193 +1,167 @@
-# StrictIR 言語仕様
+# StrictIR 仕様
 
-`REQUIREMENTS.md` を実装可能な粒度まで具体化したもの。要求そのものは
-`REQUIREMENTS.md` を正とし、本ファイルはその実現方法を定める。
+判定表の言語である。1つの判定を1回だけ書き、実装は生成せず、書いた表をそのまま
+解釈する。検査器は「全組合せが決まっていること」を構文木の性質として保証する。
 
-## 1. 字句仕様
+この文書は**リポジトリで作業する人間と AI**のためのものである。StrictIR を
+*書く*ためには `docs/AI_REFERENCE.md`（333トークン、`strictir reference` の出力）
+だけで足りる。
 
-### 1.1 物理制約
+## 1. 物理的制約
 
-| 制約 | 規則 | 診断コード |
+要件 REQ-SYN-001/002/004 は、字句解析より前の前置検査として実装されている
+（`crates/strictir-core/src/lexer.rs` の `check_physical_constraints`）。
+要件が「違反時は処理を実行せず即座に拒否」と定めているためで、
+**構文が正しくても改行が1つあれば何も起きない。**
+
+| 規則 | 内容 | 診断 |
 |---|---|---|
-| REQ-SYN-001 | `\n` `\r` `\v` `\f` を1文字でも含んではならない | `NEWLINE_NOT_ALLOWED` |
-| REQ-SYN-002 | `//` `/*` `*/` `--`、および `#T` 以外の `#` を含んではならない | `COMMENT_NOT_ALLOWED` |
-| REQ-SYN-004 | すべての文字が U+0000〜U+007F の範囲内であること | `NON_ASCII_CHARACTER` |
+| REQ-SYN-001 | 改行を含まない。ファイル末尾も含む | `NEWLINE_NOT_ALLOWED` |
+| REQ-SYN-002 | コメントは存在しない。`//` `/*` `*/` `--` `#` は常に誤り | `COMMENT_NOT_ALLOWED` |
+| REQ-SYN-004 | ASCII のみ | `NON_ASCII_CHARACTER` |
 
-改行検査は**他のいかなる処理よりも先**に行う。REQ-SYN-001 が
-「コンパイラは処理を実行せず即座に」と規定しているため、字句解析中の
-一規則ではなく前置パスとして実装している。したがって改行とコメントを
-同時に含むソースは、必ず改行の方が報告される。
+`.sir` ファイルは**末尾に改行を持たない**。これはディスク上のバイトの性質であり、
+字句解析器だけの話ではない。`printf '%s'` で書き、`echo` は使わない。
+`.gitattributes` が `*.sir -text` を指定しているので Git は改行を足さない。
+`--allow-trailing-newline` は他のツールが足した1つを許すための逃げ道であり、
+既定では拒否する。
 
-`--allow-trailing-newline` を明示した場合に限り、ソース末尾の LF（直前の CR を含む）
-1個のみを除去してから検査する。2個以上は常にエラー。
+## 2. 文法
 
-### 1.2 トークン
+```text
+program = { decl }
+decl    = db | fn
+db      = "@db" IDENT "{" [ field { "," field } ] "}" [ ";" ]
+field   = IDENT ":" type
+type    = "Enum" "[" IDENT { "," IDENT } "]" [ "!" ] | IDENT [ "!" ]
+fn      = "@fn" IDENT "(" [ param { "," param } ] ")" "->" IDENT
+          "@table" "(" axis { "," axis } ")" "{" row { "," row } "}" [ ";" ]
+param   = IDENT ":" IDENT
+axis    = expr
+row     = "[" cell { "," cell } "]" "=>" outcome
+cell    = "*" | IDENT
+outcome = IDENT [ "(" IDENT ")" ]
 
-```
-IDENT     := [A-Za-z_][A-Za-z0-9_]*
-NUMBER    := [0-9]+
-DURATION  := [0-9]+ [smhd]          -- 直後が識別子構成文字でない場合のみ
-STRING    := "'" [ASCII 以外を含まない、'を含まない]* "'"
-DIRECTIVE := "@" IDENT
-TEST      := "#T"
-PUNCT     := "->" | "=>" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "+=" | "-="
-           | "{" | "}" | "[" | "]" | "(" | ")" | ";" | "," | ":" | "?" | "!"
-           | "=" | "<" | ">" | "." | "+" | "-" | "*" | "@"
-```
-
-`PUNCT` は最長一致。`->` が `-` と `>` に割れることはない。
-空白（半角スペース・水平タブ）はトークン区切りとしてのみ意味を持ち、
-それ以外の位置では無視される。
-
-`#` は `#T` の形でのみ許される。テストアサーション記号とコメント記号が
-衝突するため、字句解析器はこの1組だけを例外として扱う。
-
-## 2. 構文仕様（EBNF）
-
-```ebnf
-program     = { decl } ;
-decl        = db | invariant | matrix | state | fn ;
-
-db          = "@db" IDENT "{" [ field { "," field } ] "}" [ ";" ] ;
-field       = IDENT ":" type ;
-type        = IDENT [ "[" [ IDENT { "," IDENT } ] "]" ] [ "!" ] ;
-
-invariant   = "@invariant" expr [ ";" ] ;
-
-matrix      = "@matrix" IDENT [ "@axes" identlist ]
-              "{" [ row { "," row } ] "}" [ ";" ] ;
-row         = "[" [ IDENT { "," IDENT } ] "]" "=>" outcome ;
-outcome     = IDENT [ "(" [ IDENT ] ")" ] ;
-identlist   = "(" [ IDENT { "," IDENT } ] ")" ;
-
-state       = "@state" IDENT "{" [ trans { "," trans } ] "}"
-              [ "@ttl" "(" DURATION ")" ] [ ";" ] ;
-trans       = IDENT "->" IDENT [ "@on" "(" IDENT ")" ] ;
-
-fn          = "@fn" IDENT params "->" type { modifier } block ;
-params      = "(" [ param { "," param } ] ")" ;
-param       = IDENT ":" type ;
-modifier    = "@pre" "{" expr "}" | "@post" "{" expr "}"
-            | "@fallback" block | "@matrix" identlist
-            | "@ext" | "@timeout" "(" DURATION ")" ;
-
-block       = "{" { [ ";" ] stmt } [ ";" ] "}" ;
-stmt        = branch | block | guard | simple ;
-guard       = "@guard" "{" expr "}" ;
-branch      = "?" ( expr | "_" ) { test } "->" action ;
-test        = "#T" "[" [ IDENT { "," IDENT } ] [ "=>" [ outcome ] ] "]" ;
-action      = block | simple { "," simple } ;
-simple      = outcome | assign | expr ;
-assign      = name ( "=" | "+=" | "-=" ) expr ;
-
-expr        = implication ;
-implication = or [ "=>" implication ] ;              (* 右結合 *)
-or          = and { "||" and } ;
-and         = comparison { "&&" comparison } ;
-comparison  = additive [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) additive ] ;
-additive    = unary { ( "+" | "-" ) unary } ;
-unary       = ( "!" | "-" ) unary | primary ;
-primary     = NUMBER | DURATION | STRING | "_" | "(" expr ")"
-            | IDENT "(" [ expr { "," expr } ] ")"
-            | IDENT { "." IDENT } ;
+expr    = or
+or      = and { "||" and }
+and     = cmp { "&&" cmp }
+cmp     = unary [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) unary ]
+unary   = "!" unary | primary
+primary = NUMBER | "(" expr ")" | IDENT { "." IDENT }
 ```
 
-### 2.1 結果（outcome）と呼び出し（call）の曖昧性
+組み込み型は `ID` `Int` `Str` `Bool` `Time` `Enum[...]`。`!` は必須を意味する。
 
-`DENY(ERR_SUSPENDED)` と `notify(user)` は構文的に区別できない。解決策として、
-構文解析器はトークン列を事前走査して `@fn` の宣言名を集め、**宣言された関数名なら
-呼び出し、そうでなければ結果**と解釈する。事前走査であるため前方参照は問題なく、
-宣言順に依存しない。
+式言語は**述語軸を書くためだけに存在する**。汎用の計算は入れない。
+入れれば軸のドメインが有限でなくなり、網羅性の判定が決定不能になる。
+同じ理由で**無制限ループは今後も言語に入れない**。
 
-### 2.2 `#T` と `->` が式を終端させる理由
+### 例
 
-`#T` と `->` はいずれも式の演算子ではない。したがって
-`?u.status==ACTIVE#T[...]->ALLOW` の条件式は先読みなしで
-`u.status==ACTIVE` の直後に自然に終わる。
+```
+@db User{role:Enum[GUEST,STAFF,ADMIN]!,status:Enum[ACTIVE,SUSPENDED,DELETED]!};@fn Login(u:User)->Res@table(u.role,u.status){[ADMIN,*]=>ALLOW,[ADMIN,SUSPENDED]=>ALLOW,[ADMIN,DELETED]=>ALLOW,[*,SUSPENDED]=>DENY(ERR_SUSPENDED),[*,DELETED]=>DENY(ERR_DELETED),[*,ACTIVE]=>ALLOW}
+```
 
-## 3. 検証仕様
+`examples/login.sir` がこの1行そのものである。
 
-### 3.1 マトリクス網羅（REQ-VAL-002）
+## 3. 軸とドメイン
 
-`@matrix` の各行は軸値のタプルである。ある分岐がある行を**担当する**とは：
+軸は式であり、そのドメインが有限でなければならない。
 
-1. 分岐条件から肯定アトム（`f==V`）と否定アトム（`f!=V`）を抽出する。
-   `#T[...]` のパターンと `@cover` があればそれも肯定アトムに加える。
-2. 肯定アトムの値がすべて行のタプルに含まれ、かつ否定アトムの値が
-   ひとつも行のタプルに含まれないとき、その分岐は行にマッチする。
-3. マッチする分岐のうち**記述順で最初のもの**が、その行を担当する。
-   `?_`（デフォルト分岐）は常にマッチする。
-
-どの分岐にもマッチしない行があれば `MATRIX_INCOMPLETE`。分岐の結果が計算式で
-静的に決まらない場合は `WARN_MATRIX_OUTCOME_UNVERIFIED` として続行する。
-
-結果の突き合わせは、**矛盾と欠落を区別する**：
-
-| 状況 | 判定 | 理由 |
+| 軸の種類 | 例 | ドメイン |
 |---|---|---|
-| 結果名が違う（`ALLOW` vs `DENY`） | `MATRIX_OUTCOME_MISMATCH` | 仕様と実装の矛盾 |
-| ペイロードが違う（`DENY(ERR_A)` vs `DENY(ERR_B)`） | `MATRIX_OUTCOME_MISMATCH` | 同上 |
-| ペイロードが無い（`DENY(ERR_A)` vs `DENY`） | `WARN_MATRIX_PAYLOAD_OMITTED` | 宣言された結果には到達しており、欠けているのは詳細のみ |
+| 列挙型フィールド | `u.status` | `@db` の宣言値（`ACTIVE,SUSPENDED,DELETED`） |
+| Bool フィールド | `o.paid` | `false,true` |
+| 述語 | `o.total>o.limit` | `false,true` |
 
-8章のサンプルは最後の行に該当する（マトリクスは `DENY(ERR_SUSPENDED)` を宣言するが
-関数は素の `DENY` を返す）。実装の不足を報告しつつビルドは通す、という判定にしている。
+`Int` や `Str` のフィールドを**そのまま**軸にすることはできない
+（`AXIS_NOT_FINITE`）。比較して述語にすれば軸になる。
+`examples/order.sir` が `o.paid`（Bool）・`o.total>o.limit`（述語）・
+`o.region`（列挙）の3軸を使っている。
 
-マトリクスと関数の対応は、`@matrix(Name)` による明示指定を優先し、
-無指定なら「分岐がそのマトリクスの列挙値を参照している関数」に暗黙で紐付く。
-どの関数にも紐付かないマトリクスは `MATRIX_UNBOUND`。
+## 4. 解決規則：最も具体的な行が勝つ
 
-### 3.2 テスト強制（REQ-VAL-003）
+行の**具体度**はワイルドカードでないセルの数である。ある組合せに複数の行が
+一致したとき、具体度が最大の行が勝つ。**行の順序は意味を持たない。**
 
-関数ごとに分岐 `?` の数と `#T[...]` の数を比較し、テストが不足していれば
-`TEST_ASSERTION_MISMATCH`。`#T` の期待結果が分岐の実際の結果と異なる場合は
-`TEST_EXPECTATION_MISMATCH`。
+先勝ちを採らなかったのは順序依存が危険だからである。`[ADMIN,*]=>ALLOW` と
+`[*,SUSPENDED]=>DENY` は、並べ替えるだけで (ADMIN, SUSPENDED) の答えが
+ALLOW から DENY に変わる。同じ表が2つの意味を持つ記法は、AI に書かせるにも
+人間が読むにも成立しない。
 
-### 3.3 不変条件（REQ-VAL-004）
+最具体勝ちなら、この衝突は**検出可能な誤り**になる。具体度が同じ行が異なる
+結論を出す組合せがあれば `AMBIGUOUS_TABLE_ROW` で棄却し、著者に明示的な行を
+求める。上の例なら `[ADMIN,SUSPENDED]=>ALLOW` を書かせる。
 
-関数本体の実行経路を列挙し、経路上の代入を畳んで事後状態を構築する。
-不変条件 `P => Q` について、**P が真になる経路で Q が確立されない**場合に
-`INVARIANT_VIOLATION`。代入を1つも含まない経路は対象外（「データ操作」が
-存在しないため）。
+## 5. 検査
 
-### 3.4 事前条件（REQ-VAL-005）
+`check` は構文木の性質を検査する。表の軸のドメインの直積を総当たりする。
 
-呼び出し地点までの経路条件と抽象状態を既知集合とし、実引数を代入した
-呼び出し先の `@pre` が含意されるかを判定する。成立しなければ
-`PRE_CONDITION_UNSATISFIED`。
+1. **網羅**（`MATRIX_INCOMPLETE`）— 全組合せがいずれかの行に覆われること。
+   欠けている組合せは `missing_patterns` として返す。
+2. **総取り禁止**（`CATCH_ALL_NOT_ALLOWED`）— `[*,*]` のように全セルが
+   ワイルドカードの行を認めない。既定値を1つ置くと「SUSPENDED を考えたか」を
+   誰も問われなくなる。各軸について覆わせ、全ての場合が判断された状態にする。
+   この規則の価格は `docs/TOKENS.md` にある（Python 比では誤差である）。
+3. **曖昧**（`AMBIGUOUS_TABLE_ROW`）— 上記 §4。
+4. **到達不能行**（`WARN_DEAD_ROW`、警告）— より具体的な行に完全に覆われていて
+   決して適用されない行。誤りではないが、著者の意図と食い違っている徴候である。
+5. **参照解決**（`UNKNOWN_FIELD` / `UNDECLARED_ENUM_VALUE` / `UNKNOWN_TYPE`）—
+   宣言されていないフィールド・列挙値・型を拒否する。
+   列挙値の綴り誤りは、黙って通せば「決して一致しない行」になる。
+6. **規模**（`TABLE_TOO_LARGE`）— 直積が 65,536 を超える表は検査せず拒否する。
+   読める大きさをとうに超えている。
 
-含意判定は、パスごとに「取りうる値の集合」を求めて行う。列挙型では
-`status!=SUSPENDED` は `status==ACTIVE`（2値の場合）を含意し、
-`status==ACTIVE` は `status!=SUSPENDED` を含意する。整数は区間包含で判定する。
+## 6. 評価
 
-## 4. 表記プロファイル
+検査を通った表だけが評価できる（CLI は拒否された表を評価しない）。
+評価は最具体勝ちの表引きで、述語軸はランタイムが式を評価する。
+つまり**ホストは軸の値ではなくフィールドの値を渡す**。
+`o.total>o.limit` を軸に持つ表を呼ぶには `o.total` と `o.limit` を渡す。
+比較の意味をホスト側に再実装させないための選択である。
 
-`ENCODINGS.md` を参照。`strict`（語キーワード）と `compact`（sigil キーワード）は
-固定表による全単射であり、同一の AST を表す。
+全域であり、停止性は構造的に保証される。
 
-## 5. 診断コード一覧
+## 7. 診断と自己修正
 
-`src/strictir/diagnostics.py` の `CODES` が正であり、本表との一致は
-`tests/test_diagnostics.py` が検証する。
+失敗は要件 §6.1 の JSON で返る。主エラーをトップレベルへ引き上げ、
+各コードに `fix`（修正指針）を持たせる。コード名だけでは何を変えればよいか
+分からず、読み手が参照文書を持っているとは限らないためである。
 
-| コード | 種別 | 要求 |
+```json
+{"status":"COMPILE_ERROR","error_code":"MATRIX_INCOMPLETE","target_symbol":"Login",
+ "details":{"missing_patterns":["[DELETED]"]},"fix":"Add a row covering each combination in 'missing_patterns'."}
+```
+
+**診断コードの登録簿は `crates/strictir-core/src/diag.rs` の `ALL` である。**
+下の表はそこから写したもので、`crates/strictir-core/tests/docs.rs` が両者の
+一致を検査する。コードを足すなら `fix` も足す。
+
+| コード | 種別 | 意味 |
 |---|---|---|
-| `NEWLINE_NOT_ALLOWED` | ERROR | REQ-SYN-001 |
-| `COMMENT_NOT_ALLOWED` | ERROR | REQ-SYN-002 |
-| `NON_ASCII_CHARACTER` | ERROR | REQ-SYN-004 |
-| `INVALID_CHARACTER` | ERROR | REQ-SYN-003 |
-| `UNEXPECTED_TOKEN` | ERROR | REQ-SYN-003 |
-| `UNEXPECTED_EOF` | ERROR | REQ-SYN-003 |
-| `DUPLICATE_SYMBOL` | ERROR | REQ-SYN-003 |
-| `UNKNOWN_SYMBOL` | ERROR | REQ-SYN-003 |
-| `MATRIX_INCOMPLETE` | ERROR | REQ-VAL-002 |
-| `MATRIX_OUTCOME_MISMATCH` | ERROR | REQ-VAL-002 |
-| `MATRIX_UNBOUND` | ERROR | REQ-VAL-002 |
-| `TEST_ASSERTION_MISMATCH` | ERROR | REQ-VAL-003 |
-| `TEST_EXPECTATION_MISMATCH` | ERROR | REQ-VAL-003 |
-| `INVARIANT_VIOLATION` | ERROR | REQ-VAL-004 |
-| `PRE_CONDITION_UNSATISFIED` | ERROR | REQ-VAL-005 |
-| `WARN_MISSING_TTL` | WARNING | REQ-VAL-101 |
-| `WARN_MISSING_FALLBACK` | WARNING | REQ-VAL-102 |
-| `WARN_DICT_MISSING` | WARNING | REQ-VAL-103 |
-| `WARN_MATRIX_OUTCOME_UNVERIFIED` | WARNING | REQ-VAL-002 |
-| `WARN_MATRIX_PAYLOAD_OMITTED` | WARNING | REQ-VAL-002 |
+| `NEWLINE_NOT_ALLOWED` | エラー | 改行がある |
+| `COMMENT_NOT_ALLOWED` | エラー | コメント記法がある |
+| `NON_ASCII_CHARACTER` | エラー | 非ASCII文字がある |
+| `INVALID_CHARACTER` | エラー | 語彙に無い文字がある |
+| `UNEXPECTED_TOKEN` | エラー | その位置に置けない字句 |
+| `UNEXPECTED_EOF` | エラー | 閉じられていない構文がある |
+| `DUPLICATE_SYMBOL` | エラー | 同名の宣言が二度ある |
+| `UNKNOWN_FIELD` | エラー | 宣言されていないフィールド |
+| `UNDECLARED_ENUM_VALUE` | エラー | 列挙に無い値 |
+| `UNKNOWN_TYPE` | エラー | 組み込みでも宣言済みでもない型 |
+| `MATRIX_INCOMPLETE` | エラー | 決まっていない組合せがある |
+| `AMBIGUOUS_TABLE_ROW` | エラー | 同具体度の行が食い違う |
+| `CATCH_ALL_NOT_ALLOWED` | エラー | 全セルがワイルドカードの行がある |
+| `WARN_DEAD_ROW` | 警告 | 決して適用されない行がある |
+| `TABLE_ARITY_MISMATCH` | エラー | 行のセル数が軸の数と違う |
+| `TABLE_TOO_LARGE` | エラー | 直積が検査可能な範囲を超えた |
+| `AXIS_NOT_FINITE` | エラー | 軸のドメインが有限でない |
+| `UNKNOWN_FUNCTION` | エラー | その名前の表は宣言されていない（評価時） |
+| `MISSING_BINDING` | エラー | 軸が読む値が渡されていない（評価時） |
+
+## 8. 表示は表示であって原本ではない
+
+`strictir fmt` は正準の1行を標準出力に、整形した見やすい形を標準エラーに出す。
+**整形した形は妥当な StrictIR ではない**（改行を含む）。ファイルへ書き戻さない。
+`strictir expand` は疎な表を全組合せに展開して見せる。どちらも構文木からの
+描画であり、リポジトリに保存する第二の原本ではない（REQ-VIEW-003）。

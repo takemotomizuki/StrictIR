@@ -4,21 +4,20 @@ Guidance for agents working in this repository.
 
 ## What this is
 
-StrictIR: a single-line intermediate language for AI-to-AI transmission,
-plus a verifying compiler, an on-demand view engine and transpilers to Python,
-TypeScript and Rust.
+StrictIR: a language of sparse decision tables, written once and interpreted
+directly, with a checker that proves every combination of the axes is decided.
+It ships as a single dependency-free Rust binary.
 
-**To write StrictIR itself, read `docs/AI_REFERENCE.md`** — it is generated,
-English, and meant to be pasted into a prompt. The documents below are for
-working *on* this repository.
+**To write StrictIR itself, read `docs/AI_REFERENCE.md`** — 333 tokens, and it
+is the output of `strictir reference`. The documents below are for working *on*
+this repository.
 
 | file | role |
 |---|---|
 | `docs/REQUIREMENTS.md` | The received requirements. **Authoritative.** Do not edit to match the implementation; change the implementation instead. |
-| `docs/SPEC.md` | Grammar and validation semantics |
-| `docs/ENCODINGS.md` | The two surface encodings |
+| `docs/SPEC.md` | Grammar, resolution, checking, diagnostics |
 | `docs/TOKENS.md` | Measured token costs — generated |
-| `docs/AI_REFERENCE.md` | Reference for models writing StrictIR — generated |
+| `docs/AI_REFERENCE.md` | What a model reads to write StrictIR — generated |
 
 ## Rules that bite
 
@@ -27,39 +26,53 @@ anywhere, and that is a property of the bytes on disk, not just of the lexer.
 Write them with `printf '%s'`, never `echo`. `.gitattributes` sets `*.sir -text`
 so Git will not reintroduce one.
 
-**Generated files are generated.** Do not hand-edit `docs/TOKENS.md` or
-`docs/AI_REFERENCE.md`:
+**Generated files are generated.** Do not hand-edit them:
 
 ```bash
+export TIKTOKEN_CACHE_DIR=$PWD/.tiktoken_cache   # see below
 python3 tools/measure_tokens.py -o docs/TOKENS.md
-python3 tools/gen_ai_reference.py -o docs/AI_REFERENCE.md
+strictir reference > docs/AI_REFERENCE.md
 ```
 
-**Diagnostic codes live in one place.** `src/strictir/diagnostics.py` `CODES` is
-the registry; `docs/SPEC.md` and `docs/AI_REFERENCE.md` derive from it, and tests
-fail if they drift. Adding a code means adding its `fix` text too — the ch.6
-protocol is what a model repairs its own output from.
+`crates/strictir-cli/tests/cli.rs` diffs `docs/AI_REFERENCE.md` against the
+binary, so a stale copy fails the suite.
 
-**The AST is the single source of truth.** Encodings are codecs over it and
-validation is a property of it. A change that makes one encoding parse
-differently from the other is a bug, and `tests/test_encodings.py` will say so.
+**The reference document is a budget, not an outcome.** A model must have it in
+context to write the language at all, so it is a fixed cost every user pays, and
+every feature added to the language raises the break-even point for all of them.
+The ceiling is 350 tokens; `python3 tools/measure_tokens.py --check-budget`
+enforces it and CI runs it. Adding a feature means spending someone else's
+budget — decide it deliberately, with the numbers.
+
+**Diagnostic codes live in one place.** `crates/strictir-core/src/diag.rs` `ALL`
+is the registry; `docs/SPEC.md` derives from it and
+`crates/strictir-core/tests/docs.rs` fails if they drift. Adding a code means
+adding its `fix` text too — the ch.6 protocol is what a model repairs its own
+output from, and a code name alone does not say what to change.
+
+**The AST is the single source of truth.** Checking is a property of it, the
+canonical text is a rendering of it, and the prettified and expanded views are
+renderings too. None of them is a second original.
 
 ## Tests
 
 ```bash
-python3 -m pytest                              # everything
-STRICTIR_REQUIRE_TOOLCHAINS=1 python3 -m pytest  # what CI runs
+cargo test --workspace
+cargo clippy --all-targets -- -D warnings
+cargo fmt --all -- --check
+python3 tools/measure_tokens.py --self-test      # what the report assumes
+python3 tools/measure_tokens.py --check-budget   # the reference budget
 ```
 
-Toolchain-dependent tests (tsc, rustc, node) skip when the tool is absent. That
-is convenient locally and dangerous in CI, because a skipped test looks exactly
-like a passing one — so CI sets `STRICTIR_REQUIRE_TOOLCHAINS=1`, which turns those
-skips into failures. If you add a test that needs an external tool, gate it with
-`requires_toolchain()` from `tests/conftest.py` rather than a bare `skipif`.
+There are no toolchain-gated skips, and CI runs every one of the above as a
+required job. A skipped test looks exactly like a passing one, which is how the
+prototype shipped a brace-chain bug in two backends at once.
 
-The transpiler tests compile their output with the real toolchains and run the
-generated tests. Assertions on generated *text* are weak: a stray brace passes
-every string check and fails `tsc`. Prefer compiling.
+The property tests (`crates/strictir-core/tests/properties.rs`) check
+most-specific-wins against an independent path: expanding a sparse table into
+one explicit row per combination needs no specificity reasoning at all, so
+agreeing with it is real evidence. Verify a change to them by mutation —
+turning `max_by_key` into `min_by_key` in `eval.rs` must fail a test.
 
 For real token counts where the vocabulary host is blocked:
 
@@ -70,14 +83,23 @@ export TIKTOKEN_CACHE_DIR=$PWD/.tiktoken_cache
 
 ## Design decisions that are settled, and why
 
-These were decided by measurement (`docs/TOKENS.md`). Reopen them with numbers,
-not intuition.
+Decided by measurement (`docs/TOKENS.md`). Reopen them with numbers, not
+intuition.
 
-- **Identifiers stay ASCII.** Japanese identifiers cost +23% to +60% depending on
-  the tokenizer. BPE does not make rare byte sequences cheap.
-- **No identifier interning.** It looks like −29% until the symbol table needed
-  to recover meaning travels with it, which puts it at +19%.
-- **Two encodings, not three.** They differ only by a keyword table, so the codec
-  is stateless and bijective.
-- **Prettified output is deliberately not valid StrictIR.** It contains newlines.
-  It is a view, never written back to a file.
+- **One decision, written once.** The earlier design declared a matrix, rewrote
+  it as branches, and restated it as test vectors — three copies, and 1.06x the
+  cost of plain Python plus tests. The table is the decision.
+- **Sparse rows with wildcards, no catch-all.** Cost tracks the sum of the axes
+  rather than their product: 0.15x of Python plus tests at 8×8. A blanket
+  `[*,*]` would be slightly cheaper still and is rejected, because a default
+  means nobody is ever asked whether SUSPENDED was considered.
+- **Most-specific-wins, order-independent.** First-match makes the same table
+  mean two things when sorted. Collisions become `AMBIGUOUS_TABLE_ROW`.
+- **Identifiers stay ASCII.** Japanese identifiers cost +20% to +59% depending
+  on the tokenizer. BPE does not make rare byte sequences cheap.
+- **No identifier interning, no sigil keywords, no second encoding.** Interning
+  looks like −24% until the symbol table travels with it (+33%). Sigils save 2%
+  and would put a second keyword table in everyone's context.
+- **No unbounded loops, ever.** Totality is what keeps coverage decidable.
+- **Prettified output is deliberately not valid StrictIR.** It contains
+  newlines. It is a view, never written back to a file.

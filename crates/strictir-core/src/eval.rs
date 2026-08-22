@@ -75,7 +75,7 @@ impl Bindings {
 fn missing(path: &str) -> Box<Diagnostic> {
     Box::new(
         Diagnostic::new(
-            diag::UNKNOWN_FIELD,
+            diag::MISSING_BINDING,
             format!("No value was supplied for {path:?}."),
         )
         .detail("path", path),
@@ -91,7 +91,7 @@ pub fn evaluate(
     let Some(function) = program.function(function_name) else {
         return Err(Box::new(
             Diagnostic::new(
-                diag::UNKNOWN_FIELD,
+                diag::UNKNOWN_FUNCTION,
                 format!("No function named {function_name:?} is declared."),
             )
             .detail("function", function_name),
@@ -357,7 +357,9 @@ mod tests {
         let mut bindings = Bindings::new();
         bindings.set("u.role", Value::Str("ADMIN".into()));
         let err = evaluate(&program, "Login", &bindings).unwrap_err();
-        assert_eq!(err.code.name, "UNKNOWN_FIELD");
+        // The remedy is to pass the value, not to edit the program, and the
+        // code the caller reads has to say so.
+        assert_eq!(err.code.name, "MISSING_BINDING");
         assert!(err.message.contains("u.status"));
     }
 
@@ -365,6 +367,7 @@ mod tests {
     fn an_unknown_function_is_reported() {
         let program = parse(SAMPLE, false).unwrap();
         let err = evaluate(&program, "Nope", &Bindings::new()).unwrap_err();
+        assert_eq!(err.code.name, "UNKNOWN_FUNCTION");
         assert!(err.message.contains("Nope"));
     }
 
