@@ -240,21 +240,48 @@ pub struct Function {
 /// is for rather than by whoever fills the table in.
 ///
 /// `u.status==SUSPENDED=>!ALLOW` reads: wherever the condition holds, the
-/// outcome must not be ALLOW. The comparison is on the outcome's name alone, so
-/// a claim does not have to be rewritten when a row gains or changes a detail.
+/// outcome must not be ALLOW.
+///
+/// The outcome side is a *pattern*, not an outcome. Leaving the detail out
+/// matches any detail, the way `*` in a row cell matches any axis value, so an
+/// author can say "must be a denial" without knowing which error codes the
+/// table uses -- or say `=>DENY(ERR_SUSPENDED)` when the code is the point.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Claim {
     pub when: Expr,
     /// `!Outcome` -- the outcome is forbidden rather than required.
     pub forbidden: bool,
     pub outcome: String,
+    /// `None` matches every detail; `Some` matches only that one.
+    pub detail: Option<String>,
     pub span: Span,
 }
 
 impl Claim {
+    /// Does this outcome satisfy the pattern?
+    ///
+    /// This asks whether an outcome has the property the author stated. It is
+    /// deliberately not the same question as whether two outcomes are equal --
+    /// see `Outcome` and the ambiguity check, which asks that other question
+    /// and must keep asking it, since two rows producing DENY(A) and DENY(B)
+    /// disagree about what to return even though both are denials.
+    pub fn matches(&self, outcome: &Outcome) -> bool {
+        if outcome.name != self.outcome {
+            return false;
+        }
+        match &self.detail {
+            None => true,
+            Some(detail) => outcome.detail.as_deref() == Some(detail.as_str()),
+        }
+    }
+
     pub fn text(&self) -> String {
         let bang = if self.forbidden { "!" } else { "" };
-        format!("{}=>{bang}{}", self.when.text(), self.outcome)
+        let outcome = match &self.detail {
+            Some(detail) => format!("{}({detail})", self.outcome),
+            None => self.outcome.clone(),
+        };
+        format!("{}=>{bang}{outcome}", self.when.text())
     }
 }
 

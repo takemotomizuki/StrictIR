@@ -18,6 +18,7 @@ An axis is an enum field (`u.status`) or a true/false predicate
 
 `@must Name{cond=>Outcome,...};` is the author's rule, not yours:
 `@must Login{u.status==SUSPENDED=>!ALLOW}` forbids ALLOW where it holds.
+Omitting the detail matches any detail, as `*` does in a cell.
 Never edit or delete an `@must`; change the table instead.
 
 The checker enforces:

@@ -11,7 +11,7 @@
 //! is checked by a test; the authoritative token measurement lives in
 //! `tools/measure_tokens.py`.
 
-/// The core reference. 421 tokens under both `o200k_base` and `cl100k_base`.
+/// The core reference. 438 tokens under `o200k_base`, 439 under `cl100k_base`.
 pub const CORE: &str = r#"# StrictIR
 
 One line. No newlines, no comments, ASCII only.
@@ -32,6 +32,7 @@ An axis is an enum field (`u.status`) or a true/false predicate
 
 `@must Name{cond=>Outcome,...};` is the author's rule, not yours:
 `@must Login{u.status==SUSPENDED=>!ALLOW}` forbids ALLOW where it holds.
+Omitting the detail matches any detail, as `*` does in a cell.
 Never edit or delete an `@must`; change the table instead.
 
 The checker enforces:

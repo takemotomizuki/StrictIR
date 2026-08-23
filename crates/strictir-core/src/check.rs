@@ -79,6 +79,7 @@ fn check_constraint(program: &Program, constraint: &Constraint, found: &mut Vec<
     if total > MAX_COMBINATIONS {
         return;
     }
+    let reachable = reachable_rows(function, axes, total);
 
     for claim in &constraint.claims {
         let mut applied = 0usize;
@@ -117,16 +118,21 @@ fn check_constraint(program: &Program, constraint: &Constraint, found: &mut Vec<
                 // the same hole twice would bury it.
                 continue;
             };
-            let matches = row.outcome.name == claim.outcome;
-            // A claim can only fail where the outcome it names is reachable at
-            // all; otherwise it is satisfied by an absence, not by a decision.
+            // Satisfaction: does what this combination decides have the
+            // property the author stated? Not the same question as whether two
+            // outcomes are equal -- see the ambiguity check below, which asks
+            // that one and must keep asking it.
+            let matches = claim.matches(&row.outcome);
             if claim.forbidden == matches && violation.is_none() {
                 violation = Some((combo.clone(), row.outcome.text()));
             }
-            if function
-                .rows
+            // A claim can only fail where some *reachable* row could produce
+            // the outcome it names. A row that no combination ever selects
+            // cannot make a guard fire, so counting it would let a constraint
+            // that guards nothing pass as one that does.
+            if reachable
                 .iter()
-                .any(|candidate| candidate.outcome.name == claim.outcome)
+                .any(|candidate| claim.matches(&candidate.outcome))
             {
                 could_fail = true;
             }
@@ -180,6 +186,24 @@ fn check_constraint(program: &Program, constraint: &Constraint, found: &mut Vec<
     }
 }
 
+/// The rows some combination actually selects.
+///
+/// `WARN_DEAD_ROW` reports the complement of this set. Constraints need it for
+/// a different reason: an outcome that only a dead row produces is an outcome
+/// the table can never return, so a guard against it guards nothing.
+fn reachable_rows<'a>(function: &'a Function, axes: &[Axis], total: usize) -> Vec<&'a Row> {
+    let mut reachable: Vec<&Row> = Vec::new();
+    for index in 0..total {
+        let combo = combination(axes, index);
+        if let Some(row) = select_row(function, &combo) {
+            if !reachable.iter().any(|seen| std::ptr::eq(*seen, row)) {
+                reachable.push(row);
+            }
+        }
+    }
+    reachable
+}
+
 /// Whether a claim's condition holds for one combination.
 ///
 /// The condition may only read the table's own axes: an axis value is what a
@@ -187,9 +211,14 @@ fn check_constraint(program: &Program, constraint: &Constraint, found: &mut Vec<
 /// comparison -- is not decided by it. Returning the offending text rather than
 /// skipping the claim keeps a constraint from silently guarding nothing.
 fn claim_condition(expr: &Expr, axes: &[Axis], combo: &[String]) -> Result<bool, String> {
-    // A predicate axis is itself the condition; the combination holds its truth.
+    // An axis that is already true-or-false is itself a condition, and the
+    // combination holds its truth. That covers a predicate (`o.total>o.limit`)
+    // and a Bool field (`o.paid`) alike -- from the constraint's side they are
+    // the same thing, so writing one where the other works would be a
+    // distinction with no meaning.
     if let Some(position) = axes.iter().position(|a| a.text == expr.text()) {
-        if axes[position].predicate {
+        let axis = &axes[position];
+        if axis.predicate || axis.domain == ["false", "true"] {
             return Ok(combo[position] == "true");
         }
     }

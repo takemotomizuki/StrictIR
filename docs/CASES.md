@@ -116,6 +116,12 @@ REQ-VAL-004（不変条件）は `@must` として実装したので、この一
 @db User{role:Enum[GUEST,ADMIN]!,status:Enum[ACTIVE,SUSPENDED]!};@fn Login(u:User)->Res@table(u.role,u.status){[ADMIN,*]=>ALLOW,[*,SUSPENDED]=>DENY(ERR_SUSPENDED),[*,ACTIVE]=>ALLOW}
 ```
 
+### 詳細だけが違う結果も、同具体度で並べば食い違いである — `AMBIGUOUS_TABLE_ROW`
+
+```sir
+@db O{a:Enum[X,Y]!,b:Enum[P,Q]!};@fn F(o:O)->R@table(o.a,o.b){[X,*]=>SHIP(A),[*,P]=>SHIP(B),[*,Q]=>SHIP(A)}
+```
+
 ### 総取りの行は通さない — `CATCH_ALL_NOT_ALLOWED`
 
 ```sir
@@ -194,6 +200,36 @@ REQ-VAL-004（不変条件）は `@must` として実装したので、この一
 
 ```sir
 @db User{status:Enum[ACTIVE,SUSPENDED]!};@fn Login(u:User)->Res@table(u.status){[ACTIVE]=>ALLOW,[SUSPENDED]=>DENY}@must Login{u.status==SUSPENDED=>!DENIED};
+```
+
+### 詳細まで書いた制約は、詳細が違えば落とす — `INVARIANT_VIOLATED`
+
+```sir
+@db User{status:Enum[ACTIVE,SUSPENDED,DELETED]!};@fn Login(u:User)->Res@table(u.status){[ACTIVE]=>ALLOW,[SUSPENDED]=>DENY(ERR_SUSPENDED),[DELETED]=>DENY(ERR_DELETED)}@must Login{u.status!=ACTIVE=>DENY(ERR_SUSPENDED)};
+```
+
+### 名前だけの禁止は、どの詳細でも禁じる — `INVARIANT_VIOLATED`
+
+```sir
+@db Order{paid:Bool!,region:Enum[JP,US]!};@fn Ship(o:Order)->Res@table(o.paid,o.region){[false,*]=>HOLD(ERR_UNPAID),[true,JP]=>SHIP(JP_COURIER),[true,US]=>SHIP(US_COURIER)}@must Ship{o.region==JP=>!SHIP};
+```
+
+### 詳細まで書いた禁止は、その詳細だけを禁じる — `OK`
+
+```sir
+@db Order{paid:Bool!,region:Enum[JP,US]!};@fn Ship(o:Order)->Res@table(o.paid,o.region){[false,*]=>HOLD(ERR_UNPAID),[true,JP]=>SHIP(JP_COURIER),[true,US]=>SHIP(US_COURIER)}@must Ship{o.region==JP=>!SHIP(US_COURIER)};
+```
+
+### 詳細まで書いた要求は、その詳細で満たされる — `OK`
+
+```sir
+@db Order{paid:Bool!,region:Enum[JP,US]!};@fn Ship(o:Order)->Res@table(o.paid,o.region){[false,*]=>HOLD(ERR_UNPAID),[true,JP]=>SHIP(JP_COURIER),[true,US]=>SHIP(US_COURIER)}@must Ship{o.paid&&o.region==JP=>SHIP(JP_COURIER)};
+```
+
+### 禁じた結果が到達不能な行にしかなければ、守るものが無い — `VACUOUS_CONSTRAINT`
+
+```sir
+@db U{a:Enum[X,Y]!,b:Enum[P,Q]!};@fn F(u:U)->R@table(u.a,u.b){[X,*]=>BAD,[X,P]=>OK,[X,Q]=>OK,[Y,*]=>OK}@must F{u.a==X=>!BAD};
 ```
 
 ### 軸でないものを読む制約は、判定できないと言う — `CONSTRAINT_NOT_CHECKABLE`

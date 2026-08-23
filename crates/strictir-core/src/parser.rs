@@ -272,11 +272,14 @@ impl Parser {
         // `!` before the outcome forbids it; the expression grammar's own `!`
         // cannot reach here, because the condition ended at `=>`.
         let forbidden = self.accept_punct("!");
-        let outcome = self.eat_ident("the outcome this requires or forbids")?;
+        // The same shape a row writes, so an author can copy one across. An
+        // omitted detail is the wildcard.
+        let outcome = self.outcome()?;
         Ok(Claim {
             when,
             forbidden,
-            outcome: outcome.text,
+            outcome: outcome.name,
+            detail: outcome.detail,
             span: Span(start),
         })
     }

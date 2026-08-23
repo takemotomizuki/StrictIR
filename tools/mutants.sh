@@ -89,6 +89,36 @@ mutate "$CORE/check.rs" \
     "" \
     "constraints are checked on the first combination only"
 
+# The two questions the checker asks about outcomes are different, and merging
+# them is the mistake this file exists to catch. Satisfaction ("does this
+# outcome have the property the author stated") ignores an omitted detail;
+# identity ("do these two rows return different things") never can.
+mutate "$CORE/ast.rs" \
+    "        match &self.detail {
+            None => true,
+            Some(detail) => outcome.detail.as_deref() == Some(detail.as_str()),
+        }" \
+    "        true" \
+    "" \
+    "a constraint stops distinguishing DENY(A) from DENY(B)"
+
+mutate "$CORE/check.rs" \
+    "                let text = function.rows[i].outcome.text();" \
+    "                let text = function.rows[i].outcome.name.clone();" \
+    "" \
+    "ambiguity starts treating SHIP(A) and SHIP(B) as one outcome"
+
+mutate "$CORE/check.rs" \
+    "            if reachable
+                .iter()
+                .any(|candidate| claim.matches(&candidate.outcome))" \
+    "            if function
+                .rows
+                .iter()
+                .any(|candidate| claim.matches(&candidate.outcome))" \
+    "" \
+    "a guard counts unreachable rows as something it protects"
+
 mutate "$CORE/lexer.rs" \
     "let text = check_physical_constraints(source, allow_trailing_newline)?;" \
     "let text = check_physical_constraints(source, allow_trailing_newline).unwrap_or(source);" \
